@@ -109,6 +109,37 @@ What the first live run established, with the dealer-certificate route over `run
   patch checks its work on the controller (counts, sizes, subjects) rather than by moving files to
   the PC.
 
+## Second run: the ops themselves, on the same controller (2026-12-26)
+
+`probe`, `patch` and `unpatch` were then run through `c4-area-system` on that EA1
+(`crates/areas/c4-area-system/tests/owner.rs`, with a certificate made for the run in a folder of
+its own), and the whole cycle held:
+
+- before: `/etc/openvpn/clientca-prod.pem` 3 certificates, 4388 bytes, our authority not in it,
+  and a connection with our own certificate refused (`unknown ca`).
+- `patch`: every file that exists got the authority (a copy beside it first), was read back at
+  exactly one certificate more and exactly `len + 2` bytes more (a blank line, the authority, the
+  newline `echo` adds), and the connection with our own certificate was taken — as EA1 —
+  **within one second**.
+- `probe` after it: `ours` found in both files by the fingerprint's first base64 line, and the
+  connection taken.
+- `unpatch`: both files back byte for byte (5818 → 4388, 3170 → 1740), copies dropped, and the
+  connection with our own certificate refused again.
+
+Two timings are worth knowing for the program, and both are now waited for rather than assumed:
+
+- **A removed authority is not forgotten at once.** One second after the file was put back the
+  controller still took the certificate; about a minute later it refused it. Nothing is restarted:
+  the Director drops it by itself. `unpatch` keeps trying for ten seconds and says which state it
+  saw; the connect page says the same.
+- **A handshake is not a reply.** A controller that does not take the certificate can finish the
+  TLS handshake and refuse the first reading after it. "Taken" means a Director answered, not that
+  the handshake ended.
+
+A driver whose maker locked its Lua drops the code without a word: an empty answer is treated as
+"this driver did not run it" and the next one is tried. The scripts run through `sh` from a
+temporary file, and `os.remove` is guarded — it is nil in that driver's sandbox.
+
 
 
 `c4-core` — the identity (generate, import, export, fingerprint), the token routes

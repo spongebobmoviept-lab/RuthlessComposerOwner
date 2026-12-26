@@ -86,6 +86,10 @@ pub struct Start {
     pub anyway: bool,
     /// The address of the system that the words in "Find a system" hide. It comes back with it.
     aside: Option<String>,
+    /// Owner mode: what the open controller said about this program's own certificate (the answer of
+    /// `probe`, `patch` or `unpatch`), and what went wrong when one of them did.
+    pub patch: Option<Value>,
+    pub patch_error: Option<String>,
 }
 
 impl Start {
@@ -702,6 +706,9 @@ impl Parts {
         }
         // A house that somebody else looks after so far: that is not done by connecting, but in the tab OvrC.
         ui.add_space(10.0);
+        // Owner mode: the two buttons that touch certificates, right beside Connect.
+        self.patch_row(ui, cx, status, busy);
+        ui.add_space(10.0);
         if controls::link(ui, "Another dealer has this system. Take it over...").on_hover_text("Step by step, in the tab OvrC. Nothing is sent before you say yes.").clicked() {
             self.window = None;
             cx.publish(area::Msg::Show("ovrc"));
@@ -712,6 +719,49 @@ impl Parts {
         }
     }
 
+    /// The line under Connect: what this controller says about the program's own certificate, with
+    /// Install patch and Remove patch beside it. Both act on the open system; the session stays open.
+    /// With a dealer certificate neither is needed, and nothing here is pressed by itself.
+    fn patch_row(&mut self, ui: &mut Ui, cx: &mut Cx, status: &Value, busy: bool) {
+        if let Some(e) = self.start.patch_error.clone() {
+            states::note(ui, Icon::Warning, &e);
+            return;
+        }
+        let live = status["state"] == "connected";
+        if !live {
+            if self.start.patch.is_some() { controls::hint(ui, "Connect to a system to see how it stands with this program's certificate."); }
+            return;
+        }
+        if busy || self.jobs.running(|t| matches!(t, Todo::Patch(_))) {
+            ui.horizontal(|ui| { states::busy(ui); controls::hint(ui, "Working on the controller...") });
+            return;
+        }
+        let Some(v) = self.start.patch.clone() else { controls::hint(ui, "Looking at the controller's certificates..."); return };
+        let patched = v["patched"] == json!(true);
+        let taken = v["connection"]["taken"].as_bool().unwrap_or(false);
+        let read_only = status["read_only"] == true;
+        // How many files hold it, and what the controller said about the connection with it.
+        let files: Vec<String> = v["files"].as_array().map(|a| a.iter().filter_map(|f| f["exists"].as_bool().unwrap_or(false).then(|| format!("{}: {} certificate{}, {} bytes{}", f["path"].as_str().unwrap_or(""), f["certs"], if f["certs"] == json!(1) { "" } else { "s" }, f["bytes"], if f["ours"] == json!(true) { ", ours among them" } else { "" }))).collect()).unwrap_or_default();
+        let says = if patched && taken { "Patch: installed. This controller takes this program's certificate, so it answers this computer without a dealer sign-in." }
+            else if patched { "Patch: installed, but a connection with it is still refused. Restart the controller, then connect again." }
+            else { "Patch: none. This controller was not prepared for this program's certificate yet." };
+        ui.horizontal(|ui| {
+            let r = controls::hint(ui, says);
+            if !files.is_empty() { r.on_hover_text(files.join("\n")); }
+        });
+        let mut ask = None;
+        ui.horizontal(|ui| {
+            let why_in = if read_only { "The system is open look only: connect with changes allowed." } else if patched { "It is installed already." } else { "" };
+            if button_with(ui, Icon::Ok, "Install patch", Tone::Normal, !patched && !read_only, why_in)
+                .on_hover_text("Put this program's own certificate into the controller's trust, so that it answers this computer without a dealer sign-in. Every file is copied first, read back after the change, and put back if it does not match.")
+                .clicked() { ask = Some("patch") }
+            let why_out = if read_only { "The system is open look only: connect with changes allowed." } else if !patched { "It is not installed." } else { "" };
+            if button_with(ui, Icon::Remove, "Remove patch", Tone::Normal, patched && !read_only, why_out)
+                .on_hover_text("Take this program's certificate out again: every file is put back from the copy kept beside it, read back, and only then is the copy dropped.")
+                .clicked() { ask = Some("unpatch") }
+        });
+        if let Some(op) = ask { self.jobs.start(Todo::Patch(op), cx.run("system", op, json!({}))) }
+    }
     fn has_certificate(&self, cx: &Cx) -> bool { self.certificate("", "").is_some() || cx.ops.status()["has_identity"] == true }
     /// The email and the password, once for everything: the account, and the certificate where one is wanted (`with`).
     fn sign_in_form(&mut self, ui: &mut Ui, cx: &mut Cx, account: bool, with: bool, busy: bool) {

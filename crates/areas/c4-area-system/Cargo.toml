@@ -9,7 +9,7 @@ publish.workspace = true
 # You own this file. You may add any line from [workspace.dependencies] in the workspace
 # Cargo.toml as `name.workspace = true`. Anything that is not in that table: report it.
 [dependencies]
-c4-core.workspace = true
+c4-core = { workspace = true, features = ["cloud"] }
 c4-ctx.workspace = true
 tokio.workspace = true
 serde.workspace = true

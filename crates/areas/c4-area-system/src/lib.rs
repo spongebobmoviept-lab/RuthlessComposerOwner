@@ -18,6 +18,7 @@ mod menus;
 mod model;
 mod order;
 mod project;
+mod provision;
 mod replace;
 mod setup;
 #[cfg(test)]
@@ -133,6 +134,13 @@ pub const OPS: &[OpInfo] = &[
         .args("{ id: number }"),
     OpInfo::write("run_lua", "Run Lua inside a driver (Lua tab) and return what it printed in the first moment")
         .args("{ id: number, code: string }"),
+    OpInfo::read("probe", "Whether the controller takes this program's own certificate, for the connect page: which trust files it has, how many certificates are in each and how many bytes, whether the program's authority is among them, and whether a connection with the program's own certificate is taken. Changes nothing")
+        .args("{ driver?: number }"),
+    OpInfo::write("patch", "Let the controller take this program's own certificate: put the program's authority into every trust file it has (a copy of each file is kept beside it as .owner.bak), read every file back (one more certificate, exactly the authority's bytes added) and put back any file that does not match, then try a connection with the program's own certificate. The Director reads the files while it runs, so no restart is needed; a connection that is still refused says the controller wants a restart. dry_run: only says what would be done. driver: the item whose Lua runs the commands (default: the first driver that takes it)")
+        .args("{ dry_run?: boolean, driver?: number }")
+        .destroys("Nothing in the project: the copies make it undoable, and unpatch puts every file back"),
+    OpInfo::write("unpatch", "Take this program's authority out again: put every trust file back from the copy kept beside it, read each back (count and bytes), and only then drop the copy, then try a connection with the program's own certificate (it should be refused again). dry_run: only lists the files that have a copy")
+        .args("{ dry_run?: boolean, driver?: number }"),
     OpInfo::write("set_setup", "Change one setting of a device's own page (dimmer, keypad, touch screen, camera, remote, intercom, how a light comes on) and confirm. item lists them under setup with their keys and choices")
         .args("{ id: number, key: string, value: boolean | number | string }"),
     OpInfo::write("set_many", "The same change on several items, for example a driver property on every device with that driver. Lists what could not be changed and why")
@@ -300,6 +308,9 @@ pub async fn dispatch(op: &str, args: Value, ctx: &Ctx) -> AreaResult {
         "engrave_names" => Box::pin(setup::engrave_names(ctx, args.i64("id")?)).await,
         "lua_allowed" => Box::pin(write::lua_status(ctx, args.i64("id")?)).await,
         "run_lua" => Box::pin(write::run_lua(ctx, args.i64("id")?, args.str("code")?)).await,
+        "probe" => Box::pin(provision::probe(ctx, &args)).await,
+        "patch" => Box::pin(provision::patch(ctx, &args)).await,
+        "unpatch" => Box::pin(provision::unpatch(ctx, &args)).await,
         "set_property" => Box::pin(write::set_property(ctx, args.i64("id")?, args.str("name")?, args.str("value")?)).await,
         "run_action" => Box::pin(write::run_action(ctx, args.i64("id")?, args.str("command")?, args.get("params"))).await,
         "set_room" => Box::pin(write::set_room(ctx, args.i64("id")?, args.str("field")?, args.value("value")?)).await,
