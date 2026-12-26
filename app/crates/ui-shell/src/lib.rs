@@ -151,6 +151,9 @@ impl Parts {
     /// Once, in the first frame.
     fn wake(&mut self, cx: &mut Cx) {
         self.ready = true;
+        // Owner mode: this computer's own certificate is made here, on the first run, before any
+        // controller is opened. It costs nothing when it is there already.
+        let _ = cert::own_identity();
         if let Some(k) = cx.settings.get("shell").and_then(|v| serde_json::from_value(v.clone()).ok()) { let mut d = self.desk.get(); d.keep = k; d.keep.renew() }
         self.desk.get().wake = Some(cx.ctx.clone());
         self.desk.run_here();

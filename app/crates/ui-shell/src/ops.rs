@@ -39,12 +39,21 @@ pub const OPS: &[OpInfo] = &[
 ];
 pub async fn dispatch(op: &str, args: Value, ctx: &Ctx) -> AreaResult { run(&Shared::running(), op, args, ctx).await }
 
+/// Open a system without a dealer certificate: the program's own certificate is used when the
+/// person chose none (owner mode), and the controller answers it once it has the patch.
 fn identity(desk: &Shared, args: &Args, host: &str, port: u16) -> Result<Option<Identity>, AreaError> {
     let d = desk.get();
     let known = d.keep.systems.iter().find(|s| s.host.eq_ignore_ascii_case(host) && s.port == port);
     let known = known.cloned();
     let usual = (d.keep.cert.clone(), d.keep.key.clone());
+    let owner = d.keep.owner;
     drop(d);
+    // Owner mode, on the sign-in page: no dealer certificate is looked for and nothing is signed in.
+    if owner {
+        return crate::cert::own_identity().map(Some).ok_or_else(|| {
+            AreaError::bad_request("This computer's own certificate could not be made. Check that the settings folder can be written to.")
+        });
+    }
     for (c, k) in [(args.opt_str("cert")?.unwrap_or(""), args.opt_str("key")?.unwrap_or("")), known.as_ref().map_or(("", ""), |s| (&s.cert, &s.key)), (&usual.0, &usual.1)] {
         match (c.trim(), k.trim()) {
             ("", "") => {}
@@ -53,7 +62,8 @@ fn identity(desk: &Shared, args: &Args, host: &str, port: u16) -> Result<Option<
             (c, k) => { crate::proof::check(c, k).map_err(|b| AreaError::bad_request(b.text))?; return Ok(Some(Identity::new(c, k))) }
         }
     }
-    Ok(None)
+    // No dealer certificate anywhere: this computer's own, made on first run. Nothing is signed in.
+    Ok(crate::cert::own_identity())
 }
 pub async fn run(desk: &Shared, op: &str, args: Value, ctx: &Ctx) -> AreaResult {
     let raw = args.clone();
@@ -180,6 +190,8 @@ pub fn is_controller(f: &c4_core::discovery::Found) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     /// What the window does to itself is no change of the project: no step, and no mark that something stays.
     #[test]
     fn nothing_of_the_window_itself_goes_into_the_undo_list() {
@@ -203,5 +215,40 @@ mod tests {
         let none = if cfg!(target_os = "linux") { std::io::Error::from_raw_os_error(19) } else { std::io::ErrorKind::NetworkUnreachable.into() };
         assert_eq!(said(none), "This computer is on no network. Check its cable or its Wi-Fi, then look again.");
         assert_eq!(said(std::io::Error::other("something else")), "The network could not be searched: network error: something else");
+    }
+
+    #[test]
+    fn owner_mode_opens_with_this_computers_own_certificate() {
+        let t = tempfile::tempdir().unwrap();
+        let settings = t.path().join("settings");
+        std::fs::create_dir_all(&settings).unwrap();
+        // `own()` is where the settings folder is: COMPOSER_CONFIG puts it somewhere of our own.
+        // Safe here: this is the only test in the file that reads it.
+        unsafe { std::env::set_var("COMPOSER_CONFIG", &settings) };
+        let desk = Shared::default();
+        let args = Args::new(json!({}));
+        let at = |p: &std::path::Path| p.starts_with(area::c4_ctx::c4_core::identity::folder(&settings));
+        // Off, and no dealer certificate anywhere: the program's own is what it can use.
+        let off = identity(&desk, &args, "10.0.0.1", 5021).unwrap().expect("a certificate");
+        assert!(at(&off.cert_path) && at(&off.key_path), "{}", off.cert_path.display());
+        // On: the same certificate, and dealer files that are set are not looked at.
+        {
+            let mut d = desk.get();
+            d.keep.owner = true;
+            d.keep.cert = "/nothing/here.pem".into();
+            d.keep.key = "/nothing/here.key".into();
+        }
+        let on = identity(&desk, &args, "10.0.0.1", 5021).unwrap().expect("a certificate");
+        assert_eq!(on.cert_path, off.cert_path);
+        // Off again, with a real pair chosen: that pair is the one used.
+        {
+            let mut d = desk.get();
+            d.keep.owner = false;
+            d.keep.cert = off.cert_path.display().to_string();
+            d.keep.key = off.key_path.display().to_string();
+        }
+        let dealer = identity(&desk, &args, "10.0.0.1", 5021).unwrap().expect("a certificate");
+        assert_eq!(dealer.cert_path, off.cert_path);
+        unsafe { std::env::remove_var("COMPOSER_CONFIG") };
     }
 }

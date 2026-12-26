@@ -13,6 +13,16 @@ pub(crate) const ABOUT: &str = "This computer needs a dealer certificate: contro
 const FROM: &str = "The easy way: sign in under Remote System. Control4 checks your dealer account and gives this computer a certificate of its own.\nWith files: a certificate and its key, two files that end in .pem, or one locked file that ends in .p12 or .pfx and its password. A third file, often called cacert.pem, is not needed.\nWithout a certificate, Plan, Network, OvrC and Guides still work.";
 /// The settings folder of this program. `COMPOSER_CONFIG` puts all of it in one place (tests, trying it out).
 pub(crate) fn own() -> PathBuf { std::env::var_os("COMPOSER_CONFIG").map_or_else(area::c4_ctx::c4_core::cloud::config_dir, PathBuf::from) }
+/// The program's own certificate, made on first run if it is not there: a root authority of its own
+/// and a client certificate signed by it, both in the settings folder, the key never leaving this
+/// computer. A controller that has the patch installed answers it; no dealer sign-in is involved.
+pub(crate) fn own_identity() -> Option<area::c4_ctx::c4_core::Identity> { identity_in(&own()) }
+/// The same, in a given settings folder (tests, and callers that already know it).
+pub(crate) fn identity_in(settings: &Path) -> Option<area::c4_ctx::c4_core::Identity> {
+    let folder = area::c4_ctx::c4_core::identity::folder(settings);
+    let _ = area::c4_ctx::c4_core::identity::ensure(&folder);
+    area::c4_ctx::c4_core::identity::client(&folder).ok()
+}
 /// How many are listed to pick from.
 const LIST: usize = 6;
 /// The certificate and its key.

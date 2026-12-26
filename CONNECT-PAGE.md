@@ -37,10 +37,15 @@ The patch state is read from the controller (read only) as soon as the row is kn
 
 ## No login to connect locally
 
+The sign-in page has one switch: **Owner mode (skip dealer sign-in)**. On, the dealer certificate
+and the sign-in are gone from the page, and Connect opens the system with the program's own
+certificate; off, everything is as it was. The choice is kept with the other settings.
+
 The program makes its own certificate on first run (a root CA and a client certificate in the
-config folder, private key never leaving the machine). Connect uses the dealer certificate when one
-is set up, and its own when one is not. A controller that trusts the program answers at once; no
-account and no dealer sign-in are involved in a local connection.
+config folder, private key never leaving the machine). A controller that trusts the program answers
+at once; no account and no dealer sign-in are involved in a local connection. A controller that
+does not trust it yet says so (`unknown ca`), and the page then says what to do: connect once with
+a dealer certificate and press Install patch.
 
 ## Install patch: how it gets in (chosen by itself)
 

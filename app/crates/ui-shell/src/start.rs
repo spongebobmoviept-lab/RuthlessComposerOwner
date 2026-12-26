@@ -109,7 +109,8 @@ pub(crate) fn kept_out(error: &str) -> bool { error.contains("No route to host (
 pub fn advice(error: &str) -> &'static str {
     let e = error.to_lowercase();
     let has = |w: &[&str]| w.iter().any(|w| e.contains(w));
-    if has(&[NONE]) { "Choose the dealer certificate first. Without it no controller answers." }
+    if has(&["unknown ca"]) { "The controller does not take this computer's certificate yet. Connect with a dealer certificate once and press Install patch beside Connect; owner mode needs nothing else." }
+    else if has(&[NONE]) { "Choose the dealer certificate first. Without it no controller answers." }
     else if has(&["handshake in time", "no reply", "did not answer"]) { "The controller took the connection but did not answer. It is busy or starting up. Wait a minute, then try once more." }
     else if has(&["refused"]) { "Nothing answers at that address. Check it; the controller may also be restarting." }
     else if kept_out(error) { "This Mac cannot reach that address. Check that the controller is on and that both are on the same network. If they are, macOS does not let Composer look at the local network: switch Composer on in System Settings > Privacy & Security > Local Network, then try again." }
@@ -644,6 +645,17 @@ impl Parts {
         }
         controls::hint(ui, if marked { "This system is marked look only. Nothing on it can be changed." } else if look { "Nothing on it can be changed, from the first moment on. It stays that way until you allow changes." } else { "To read a system without any risk, switch this on before you connect." });
         ui.add_space(4.0);
+        // Owner mode: the one switch that takes the dealer sign-in out of the page. What opens a
+        // controller then is this computer's own certificate, and the patch installed beside Connect.
+        let mut owner = self.desk.get().keep.owner;
+        if controls::switch(ui, &mut owner, "Owner mode (skip dealer sign-in)")
+            .on_hover_text("On: no dealer certificate and no sign-in. Connect with this computer's own certificate, which a controller answers once Install patch was pressed beside Connect. Off: everything as before.")
+            .changed()
+        {
+            let mut d = self.desk.get();
+            d.keep.owner = owner;
+            d.changed();
+        }
         // In order, the dealer certificate only says how long it is good. Its boxes are there when there is none, when
         // something is wrong with it, and when somebody wants another one.
         let row = self.typed_row(rows);
@@ -656,7 +668,9 @@ impl Parts {
         let good = facts.as_deref().is_some_and(|f| f.as_ref().is_ok_and(Facts::good));
         let refused = self.start.problem.as_ref().is_some_and(|p| about_certificate(&p.text));
         let before = !refused && facts.as_deref().is_some_and(|f| f.as_ref().is_ok_and(|f| f.print == no));
-        if good && !refused && !before && !self.start.change && !self.start.pick.open() {
+        if owner {
+            self.owner_line(ui);
+        } else if good && !refused && !before && !self.start.change && !self.start.pick.open() {
             if facts.as_deref().is_some_and(|f| f.as_ref().is_ok_and(Facts::soon)) { cert::state(ui, used.as_ref().unwrap_or(&Pair::default()), demo) }
             let says = match facts.as_deref() { Some(Ok(f)) if !f.soon() => format!("Certificate good until {}", proof::day(f.until)), _ => "Dealer certificate".into() };
             ui.horizontal(|ui| {
@@ -691,9 +705,9 @@ impl Parts {
         let open = row.is_some_and(|r| r.open);
         // One that was chosen and is not good yet is not what a connection would take: first that is settled.
         let pending = self.start.pick.pending();
-        let usable = !pending && (hidden || signed || facts.as_deref().is_some_and(|f| f.is_ok()));
+        let usable = !pending && (owner || hidden || signed || facts.as_deref().is_some_and(|f| f.is_ok()));
         let why = if busy { "Connecting" } else if empty { "Select a system in the list, or type an address above." } else if let Err(e) = &to { e.as_str() } else if open { "This system is open already." }
-            else if pending { "First settle the certificate above." } else if needs_certificate_first(used.is_none(), hidden, signed) { "Get or choose the dealer certificate above first. Without it no controller answers." } else if !usable { "The dealer certificate cannot be used as it is, see above." } else if !hidden && used.is_some() && !good && !self.start.anyway { "The dealer certificate has to be a newer one, see above." } else { "" };
+            else if pending { "First settle the certificate above." } else if !owner && needs_certificate_first(used.is_none(), hidden, signed) { "Get or choose the dealer certificate above first. Without it no controller answers." } else if !usable { "The dealer certificate cannot be used as it is, see above." } else if !hidden && !owner && used.is_some() && !good && !self.start.anyway { "The dealer certificate has to be a newer one, see above." } else { "" };
         // Beside a grey button the reason is read, not looked for with the pointer.
         if !why.is_empty() && !busy { controls::hint(ui, why); } else if row.is_none() && !busy { controls::hint(ui, "It joins the list once it answers."); }
         let ready = why.is_empty() && usable;
@@ -719,6 +733,16 @@ impl Parts {
         }
     }
 
+    /// Owner mode on the page, where the dealer certificate would stand: what opens the controller
+    /// instead, and what is needed for it.
+    fn owner_line(&self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            Icon::Key.show(ui);
+            let r = controls::hint(ui, "This computer's own certificate is used. No dealer certificate and no sign-in.");
+            if let Some(id) = cert::own_identity() { r.on_hover_text(format!("{}\n{}", id.cert_path.display(), id.key_path.display())); }
+        });
+        controls::hint(ui, "A controller answers it once the patch is installed: Connect below, then Install patch beside it.");
+    }
     /// The line under Connect: what this controller says about the program's own certificate, with
     /// Install patch and Remove patch beside it. Both act on the open system; the session stays open.
     /// With a dealer certificate neither is needed, and nothing here is pressed by itself.

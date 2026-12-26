@@ -58,6 +58,9 @@ pub struct Keep {
     pub ask_backup: bool,
     pub scan: bool,
     pub demo: bool,
+    /// Owner mode: dealer sign-in is skipped. This computer's own certificate is used, and a
+    /// controller answers it once the patch is installed (the two buttons beside Connect).
+    pub owner: bool,
     /// The log file: the least that goes in ("debug", "info", "warn", "error"), and after how many days it is taken out. 0: never.
     pub log_level: String,
     pub log_days: u32,
@@ -65,7 +68,7 @@ pub struct Keep {
     pub frame: String,
 }
 impl Default for Keep {
-    fn default() -> Self { Keep { look: Look::default(), themes: vec![], systems: vec![], remote: vec![], cert: String::new(), key: String::new(), cert_no: String::new(), ai: Access::Look, ai_left: vec![], log_open: false, ask_backup: true, scan: true, demo: false, log_level: "info".into(), log_days: 0, frame: String::new() } }
+    fn default() -> Self { Keep { look: Look::default(), themes: vec![], systems: vec![], remote: vec![], cert: String::new(), key: String::new(), cert_no: String::new(), ai: Access::Look, ai_left: vec![], log_open: false, ask_backup: true, scan: true, demo: false, owner: false, log_level: "info".into(), log_days: 0, frame: String::new() } }
 }
 
 impl Keep {
