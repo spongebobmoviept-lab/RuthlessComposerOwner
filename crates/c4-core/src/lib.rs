@@ -45,6 +45,7 @@ pub mod drivers;
 mod error;
 pub mod guard;
 pub mod http;
+pub mod identity;
 pub mod line;
 pub mod net;
 pub mod payload;
