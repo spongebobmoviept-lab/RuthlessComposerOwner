@@ -83,7 +83,33 @@ when there is one, and reconnects to prove the state. It never removes anything 
 - A system patched by us keeps working in Composer Pro and with a real dealer certificate: trust is
   only ever added, and nothing on this PC's Composer changes.
 
-## Where the work sits
+## Proven on a controller (2026-12-26, EA1 at 10.10.90.102, OS 3.4.3.741643-res)
+
+What the first live run established, with the dealer-certificate route over `run_lua` (a driver named
+"ESL Probe" that accepts Lua):
+
+- Driver Lua runs as **root** and has `io.popen`. A session with a dealer certificate is therefore
+  a shell on the controller; no SSH, no key, no account is needed for the patch when a dealer
+  certificate is already in hand.
+- On this build the trust file the Director uses is **`/etc/openvpn/clientca-prod.pem`** (three
+  certificates: the Control4 root, `ca-prod`, `ca-beta`; 4388 bytes). The 4.x paths
+  (`/opt/control4/etc/ssl/certs/…`) do not exist here.
+- **The Director re-reads that file while it runs.** Appending the authority made a connection with
+  our own certificate succeed at once, and removing it made the same connection fail again with
+  `unknown ca` — with no reboot and no service restart. (The 4.x tool asks for a reboot; on this OS
+  it is not needed. The rule for the program: try the connection after the patch, and only ask for a
+  restart when the connection still fails.)
+- The patch itself: the file was backed up first, the authority was appended, the file was re-read
+  (certificates 3 → 4, bytes 4388 → 5816, exactly the size of `ca.pem`), and the unpatch restored
+  the backup byte for byte (4 → 3, 5816 → 4388). The dealer session stayed connected throughout.
+- `dh2048.pem` is present at `/etc/ssl/dh2048.pem` on this build (the stock-4.3 gap does not apply).
+- SSH offers **publickey only** on this build, so the password route is not available here; the SSH
+  route stays for systems where the server offers `password`.
+- The AI door of the open window (`composer --mcp`) hides base64 and hex in what it returns, so a
+  patch checks its work on the controller (counts, sizes, subjects) rather than by moving files to
+  the PC.
+
+
 
 `c4-core` — the identity (generate, import, export, fingerprint), the token routes
 (`localjwt`, `/api/v1/jwt`), the driver command call.
