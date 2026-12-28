@@ -53,3 +53,24 @@ jobs:
             starter) cd app/package/launcher; set -- ;;
           esac
           cargo test --no-fail-fast "$@"
+  # The third desktop, and the one place the owner-mode certificate is built with OpenSSL of its
+  # own (OpenSSL is vendored on everything but Linux). The same tests as everywhere else for the
+  # three crates owner mode touches, and the window itself built as the dealer build is.
+  owner-on-windows:
+    name: owner mode on Windows
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal; rustup default stable; rustc --version
+      - name: Test
+        shell: pwsh
+        run: |
+          cargo test --no-fail-fast -p c4-core --lib
+          cargo test --no-fail-fast -p c4-area-system --lib
+          cd app
+          cargo test --no-fail-fast -p ui-shell --lib
+          cargo build -p composer
