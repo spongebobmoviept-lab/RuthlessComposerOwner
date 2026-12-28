@@ -23,10 +23,7 @@ const TRUST_FILES: &[&str] = &[
     "/etc/openvpn/clientca-prod.pem",
 ];
 /// The web service's own list, kept in step with the others (JWTs and the app's calls).
-const API_FILES: &[&str] = &[
-    "/opt/control4/etc/ssl/certs/api.pem",
-    "/etc/openvpn/api.pem",
-];
+const API_FILES: &[&str] = &["/opt/control4/etc/ssl/certs/api.pem", "/etc/openvpn/api.pem"];
 
 /// Where this program keeps its identity: beside the sign-in, in the settings folder.
 fn folder() -> PathBuf {
@@ -67,7 +64,7 @@ fn probe_script(marker: &str) -> String {
     format!(
         r#"for f in {files}; do
   if [ -f "$f" ]; then
-    echo "$f $(grep -c BEGIN "$f") $(wc -c < "$f") $(grep -c '{marker}' "$f")"
+    echo "$f $(grep -c BEGIN "$f") $(wc -c < "$f") $(grep -Fc '{marker}' "$f")"
   else
     echo "$f - - -"
   fi
@@ -91,7 +88,7 @@ fn patch_script(ca_pem: &str, marker: &str) -> String {
 ADD={add}
 for f in {files}; do
   [ -f "$f" ] || continue
-  if grep -q '{marker}' "$f"; then echo "have $f"; continue; fi
+  if grep -Fq '{marker}' "$f"; then echo "have $f"; continue; fi
   n0=$(grep -c BEGIN "$f"); b0=$(wc -c < "$f")
   cp -p "$f" "$f.owner.bak" 2>/dev/null || {{ echo "nobackup $f"; continue; }}
   echo >> "$f"
@@ -112,25 +109,45 @@ exit 0"#,
     )
 }
 
-/// Put back every file that has a copy beside it, read each back against that copy (count and
-/// bytes), and only then drop the copy. A file that does not match is put back again and named.
-fn unpatch_script() -> String {
+/// Take our authority back out of every trust file. Where a copy is kept beside the file, put it
+/// back and read it back against the copy (count and bytes), then drop the copy. Where the copy is
+/// gone but our authority is still in the file, strip out the one certificate that holds our marker
+/// and read back: our marker gone, one certificate fewer. Either way the file is proven before the
+/// line is printed, and `done` is always printed so an already-clean controller is not mistaken for
+/// a driver that did nothing.
+fn unpatch_script(marker: &str) -> String {
+    let strip = STRIP_AWK.replace("@@MARK@@", marker);
     format!(
         r#"for f in {files}; do
-  [ -f "$f.owner.bak" ] || continue
-  bn=$(grep -c BEGIN "$f.owner.bak"); bb=$(wc -c < "$f.owner.bak")
-  cp -p "$f.owner.bak" "$f" 2>/dev/null || {{ echo "nocopy $f"; continue; }}
-  n1=$(grep -c BEGIN "$f"); b1=$(wc -c < "$f")
-  if [ "$n1" -eq "$bn" ] && [ "$b1" -eq "$bb" ]; then
-    rm -f "$f.owner.bak"
-    echo "restored $f $n1 $b1"
-  else
-    cp -p "$f.owner.bak" "$f"
-    echo "mismatch $f $n1 $b1"
+  if [ -f "$f.owner.bak" ]; then
+    bn=$(grep -c BEGIN "$f.owner.bak"); bb=$(wc -c < "$f.owner.bak")
+    cp -p "$f.owner.bak" "$f" 2>/dev/null || {{ echo "nocopy $f"; continue; }}
+    n1=$(grep -c BEGIN "$f"); b1=$(wc -c < "$f")
+    if [ "$n1" -eq "$bn" ] && [ "$b1" -eq "$bb" ]; then
+      rm -f "$f.owner.bak"
+      echo "restored $f $n1 $b1"
+    else
+      cp -p "$f.owner.bak" "$f"
+      echo "mismatch $f $n1 $b1"
+    fi
+  elif [ -f "$f" ] && grep -Fq '{marker}' "$f"; then
+    n0=$(grep -c BEGIN "$f")
+    {strip} "$f" > "$f.owner.new" 2>/dev/null || {{ echo "noawk $f"; continue; }}
+    n1=$(grep -c BEGIN "$f.owner.new"); m1=$(grep -Fc '{marker}' "$f.owner.new")
+    if [ "$m1" -eq 0 ] && [ "$n1" -eq "$((n0 - 1))" ]; then
+      cp -p "$f.owner.new" "$f" && rm -f "$f.owner.new"
+      echo "stripped $f $n0 $n1"
+    else
+      rm -f "$f.owner.new"
+      echo "strip_failed $f $n0 $n1"
+    fi
   fi
 done
+echo "done"
 exit 0"#,
         files = file_list(),
+        marker = marker,
+        strip = strip,
     )
 }
 
@@ -153,15 +170,25 @@ if d then print(d) end"#,
     )
 }
 
+/// The marker goes into this awk by `-v`, so nothing in the certificate is taken as a pattern. It
+/// copies every certificate block through except the one that holds our marker, and leaves every
+/// other line (the blank lines between blocks) as it is.
+const STRIP_AWK: &str = r#"awk -v m='@@MARK@@' '/-----BEGIN CERTIFICATE-----/{b=$0 ORS;c=1;next} c{b=b $0 ORS;if($0 ~ /-----END CERTIFICATE-----/){if(index(b,m)==0)printf "%s",b;c=0;b=""};next} {print}'"#;
 
-/// Read-only: which trust files have a copy kept beside them, with its count and bytes.
-fn copies_script() -> String {
+/// Read-only: for every file, whether a copy is kept beside it (`bak`) and whether our authority is
+/// in it (`ours`). `unpatch` restores from the copy where there is one, and strips our authority out
+/// where there is not.
+fn plan_script(marker: &str) -> String {
     format!(
         r#"for f in {files}; do
-  if [ -f "$f.owner.bak" ]; then echo "copy $f $(grep -c BEGIN "$f.owner.bak") $(wc -c < "$f.owner.bak")"; fi
+  bak=no; ours=no
+  [ -f "$f.owner.bak" ] && bak=yes
+  [ -f "$f" ] && grep -Fq '{marker}' "$f" && ours=yes
+  echo "plan $f $bak $ours"
 done
 exit 0"#,
         files = file_list(),
+        marker = marker,
     )
 }
 
@@ -175,7 +202,12 @@ async fn candidates(ctx: &Ctx) -> AreaResult<Vec<i64>> {
         if n.item_type != c4_ctx::c4_core::item_type::DRIVER {
             continue;
         }
-        let control = defs.of(n).and_then(|d| d.find_text("control")).unwrap_or("").trim().to_string();
+        let control = defs
+            .of(n)
+            .and_then(|d| d.find_text("control"))
+            .unwrap_or("")
+            .trim()
+            .to_string();
         if control == "lua_gen" {
             lua.push(n.id);
         } else {
@@ -225,7 +257,10 @@ async fn run(ctx: &Ctx, code: &str, wanted: Option<i64>) -> AreaResult<(i64, Str
             Err(e) => said.push(format!("{id}: {e}")),
         }
     }
-    Err(AreaError::unsupported(format!("No driver took the Lua: {}", said.join("; "))))
+    Err(AreaError::unsupported(format!(
+        "No driver took the Lua: {}",
+        said.join("; ")
+    )))
 }
 
 /// Whether the controller now takes a connection with this program's own certificate: a second,
@@ -310,7 +345,7 @@ fn file_rows(text: &str) -> Vec<Value> {
 /// `word file a b c d` lines, as rows: what the script did with one file.
 fn did_rows(text: &str) -> Vec<Value> {
     text.lines()
-        .filter(|l| !l.starts_with("kernel ") && !l.starts_with("build "))
+        .filter(|l| !l.starts_with("kernel ") && !l.starts_with("build ") && *l != "done")
         .filter_map(|l| {
             let mut it = l.split(' ');
             let did = it.next()?;
@@ -389,7 +424,6 @@ pub async fn probe(ctx: &Ctx, args: &Args) -> AreaResult {
     }))
 }
 
-
 /// `patch`: put our authority into every trust file that exists, read every file back, and try a
 /// connection with our own certificate. A copy of each file is kept beside it for `unpatch`.
 pub async fn patch(ctx: &Ctx, args: &Args) -> AreaResult {
@@ -432,7 +466,10 @@ pub async fn patch(ctx: &Ctx, args: &Args) -> AreaResult {
     let did = did_rows(&text);
     let host = ctx.status().get("host").and_then(Value::as_str).map(str::to_string);
     let connection = takes_our_certificate(host.as_deref(), 3, Some(true)).await;
-    let worked = !did.is_empty() && did.iter().all(|r| matches!(r["did"].as_str(), Some("patched" | "have")));
+    let worked = !did.is_empty()
+        && did
+            .iter()
+            .all(|r| matches!(r["did"].as_str(), Some("patched" | "have")));
     Ok(json!({
         "host": host,
         "driver": driver,
@@ -444,38 +481,46 @@ pub async fn patch(ctx: &Ctx, args: &Args) -> AreaResult {
     }))
 }
 
-
-/// `unpatch`: put every file back from the copy kept beside it, read it back, drop the copy, and
-/// try a connection with our own certificate (it should now be refused).
+/// `unpatch`: take this program's authority back out. Each trust file is restored from the copy
+/// kept beside it, or, when that copy is gone, our certificate is stripped out of it by its marker.
+/// Then a connection with our own certificate is tried: it should now be refused.
 pub async fn unpatch(ctx: &Ctx, args: &Args) -> AreaResult {
     let dry_run = args.bool_or("dry_run", false)?;
     let wanted = args.opt_i64("driver")?;
+    let folder = folder();
+    let ca = identity::ca_pem(&folder).map_err(|e| AreaError::internal(format!("Our authority: {e}")))?;
+    let mark = marker(&ca)?;
     if dry_run {
-        let (driver, text) = run(ctx, &wrapped(&copies_script()), wanted).await?;
-        let would_restore: Vec<Value> = text
-            .lines()
-            .filter_map(|l| {
-                let mut it = l.split(' ');
-                (it.next()? == "copy").then_some(())?;
-                let path = it.next()?.to_string();
-                let certs = it.next().and_then(|v| v.parse::<i64>().ok());
-                let bytes = it.next().and_then(|v| v.parse::<i64>().ok());
-                Some(json!({ "path": path, "certs": certs, "bytes": bytes }))
-            })
-            .collect();
+        let (driver, text) = run(ctx, &wrapped(&plan_script(&mark)), wanted).await?;
+        let mut would_restore: Vec<Value> = Vec::new();
+        let mut would_strip: Vec<Value> = Vec::new();
+        for l in text.lines() {
+            let p: Vec<&str> = l.split(' ').collect();
+            if p.first() == Some(&"plan") && p.len() >= 4 {
+                if p[2] == "yes" {
+                    would_restore.push(json!(p[1]));
+                } else if p[3] == "yes" {
+                    would_strip.push(json!(p[1]));
+                }
+            }
+        }
         return Ok(json!({
             "dry_run": true,
             "host": ctx.status().get("host").cloned(),
             "driver": driver,
             "would_restore": would_restore,
+            "would_strip": would_strip,
         }));
     }
-    let (driver, text) = run(ctx, &wrapped(&unpatch_script()), wanted).await?;
+    let (driver, text) = run(ctx, &wrapped(&unpatch_script(&mark)), wanted).await?;
     let did = did_rows(&text);
     let host = ctx.status().get("host").and_then(Value::as_str).map(str::to_string);
     // The Director keeps a removed authority in memory for a while: up to ten seconds of tries.
     let connection = takes_our_certificate(host.as_deref(), 8, Some(false)).await;
-    let worked = did.iter().all(|r| r["did"] == json!("restored")) || did.is_empty();
+    // Restored and stripped both mean it is out; an empty list means there was nothing of ours left.
+    let worked = did
+        .iter()
+        .all(|r| matches!(r["did"].as_str(), Some("restored" | "stripped")));
     Ok(json!({
         "host": host,
         "driver": driver,
@@ -513,7 +558,12 @@ mod tests {
     #[test]
     fn both_os_paths_are_in_every_script() {
         let m = marker(CA).unwrap();
-        for s in [probe_script(&m), patch_script(CA, &m), unpatch_script(), copies_script()] {
+        for s in [
+            probe_script(&m),
+            patch_script(CA, &m),
+            unpatch_script(&m),
+            plan_script(&m),
+        ] {
             assert!(s.contains("/opt/control4/etc/ssl/certs/clientca-prod.pem"));
             assert!(s.contains("/etc/openvpn/clientca-prod.pem"));
         }
@@ -535,7 +585,8 @@ mod tests {
 
     #[test]
     fn the_unpatch_drops_the_copy_only_after_it_reads_back() {
-        let s = unpatch_script();
+        let m = marker(CA).unwrap();
+        let s = unpatch_script(&m);
         let back = s.find(r#"cp -p "$f.owner.bak" "$f""#).unwrap();
         let read = s.find(r#"n1=$(grep -c BEGIN "$f")"#).unwrap();
         let drop = s.find(r#"rm -f "$f.owner.bak""#).unwrap();
@@ -562,11 +613,34 @@ mod tests {
         assert_eq!(rows[1]["exists"], json!(false));
         assert_eq!(about(text)["kernel"], json!("4.3.0"));
 
-        let did = did_rows("patched /etc/openvpn/clientca-prod.pem 3 4 4388 5817\nrestored /etc/openvpn/clientca-prod.pem 3 4388");
+        let did = did_rows(
+            "patched /etc/openvpn/clientca-prod.pem 3 4 4388 5817\nrestored /etc/openvpn/clientca-prod.pem 3 4388",
+        );
         assert_eq!(did.len(), 2);
         assert_eq!(did[0]["certs_before"], json!(3));
         assert_eq!(did[0]["bytes_after"], json!(5817));
         assert_eq!(did[1]["bytes"], json!(4388));
     }
-}
 
+    #[test]
+    fn strip_removes_only_our_block_and_keeps_the_rest() {
+        let m = marker(CA).unwrap();
+        let other = "-----BEGIN CERTIFICATE-----\nQUFBQW90aGVyMQ\nQUFBQW90aGVyMg\n-----END CERTIFICATE-----\n";
+        let combined = format!("{other}\n{CA}");
+        let dir = std::env::temp_dir().join(format!("owner-strip-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("trust.pem");
+        std::fs::write(&f, &combined).unwrap();
+        let strip = STRIP_AWK.replace("@@MARK@@", &m);
+        let out = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(format!("{strip} '{}'", f.display()))
+            .output()
+            .unwrap();
+        let got = String::from_utf8_lossy(&out.stdout);
+        assert!(got.contains("QUFBQW90aGVyMQ"), "the other certificate stays");
+        assert!(!got.contains(&m), "our certificate is gone");
+        assert_eq!(got.matches("BEGIN CERTIFICATE").count(), 1, "one block left");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}
