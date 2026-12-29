@@ -622,6 +622,10 @@ mod tests {
         assert_eq!(did[1]["bytes"], json!(4388));
     }
 
+    // Runs the strip script through `sh`/`awk`. Those exist on the Control4 controller (Linux) and on
+    // Unix dev hosts, but not on a Windows dev host — and the script only ever runs on the controller,
+    // so validating it on Unix hosts is enough. On Windows there is no `sh` to spawn.
+    #[cfg(unix)]
     #[test]
     fn strip_removes_only_our_block_and_keeps_the_rest() {
         let m = marker(CA).unwrap();
