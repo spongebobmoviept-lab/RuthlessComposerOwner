@@ -196,6 +196,7 @@ pub fn is_controller(f: &c4_core::discovery::Found) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "owner")]
     use super::*;
 
     /// What the window does to itself is no change of the project: no step, and no mark that something stays.

@@ -10,7 +10,7 @@ publish.workspace = true
 # Cargo.toml as `name.workspace = true`. Anything that is not in that table: report it.
 [features]
 # The probe/patch/unpatch ops and the certificate module they use.
-owner = ["c4-core/owner"]
+owner = ["c4-core/owner", "c4-ctx/owner"]
 
 [dependencies]
 c4-core = { workspace = true, features = ["cloud"] }

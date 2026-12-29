@@ -40,6 +40,10 @@ const TABLE: &[Row] = &[
     ("system", Back, "add_location add_device rename move copy remove put_back replace take_back set_property set_setup set_many apply_settings set_engraving apply_defaults add_preset set_preset remove_preset set_button add_button arrange_buttons remove_button put_back_buttons link engrave_names set_room_menu show_in copy_room_menus set_room set_light set_group set_zone set_panel_screen set_schedule set_information set_project set_place"),
     ("system", Never(DRIVER), "run_action run_lua"),
     ("system", Acts, "identify light_command"),
+    // Owner mode: trusting/untrusting this computer is done to the controller's own trust store, not the project,
+    // so the project Undo cannot take it back — the "Remove this computer" button is the way back.
+    #[cfg(feature = "owner")]
+    ("system", Never(CONTROLLER), "patch unpatch"),
 
     ("connections", Back, "connect disconnect connect_many disconnect_many network_set network_clear network_clear_all"),
     ("connections", Acts, "identify identify_cancel"),
