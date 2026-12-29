@@ -36,6 +36,9 @@ rustls-native-certs = "0.8"
 
 [features]
 default = []
+# Owner mode: this computer makes its own certificate (c4_core::identity) and a controller can
+# be made to trust it. Off in the public dealer build; on in the owner build.
+owner = []
 # Account sign-in and the remote relay tunnel (c4_core::cloud). Compiled and unit-tested
 # only: nothing in this crate's tests or examples contacts a Control4 host.
 cloud = []
@@ -45,3 +48,11 @@ keyring = ["cloud", "dep:keyring", "dep:secret-service"]
 
 [dev-dependencies]
 tokio = { version = "1", features = ["full"] }
+
+[[example]]
+name = "identity"
+required-features = ["owner", "cloud"]
+
+[[example]]
+name = "connect"
+required-features = ["owner", "cloud"]

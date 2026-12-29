@@ -45,6 +45,7 @@ pub mod drivers;
 mod error;
 pub mod guard;
 pub mod http;
+#[cfg(feature = "owner")]
 pub mod identity;
 pub mod line;
 pub mod net;

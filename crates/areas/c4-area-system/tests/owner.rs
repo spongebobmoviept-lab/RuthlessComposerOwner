@@ -1,3 +1,4 @@
+#![cfg(feature = "owner")]
 //! Owner mode on a real controller: probe, patch, probe, unpatch, probe — with a certificate this
 //! run makes for itself, in a settings folder of its own. Off unless asked for:
 //!

@@ -46,7 +46,7 @@ pub fn module_with(desk: desk::Shared) -> Module {
 }
 
 /// What a running call is for.
-pub(crate) enum Todo { Connect(Goal), Disconnect(After), Discover, SignIn, Certificate, SignOut, Systems, RemoteAdd, Backup, Progress, Copy, Mark(bool), Navigators, PullExtras, /** Is the plan of this name newer on the system? */ PlanNewer(String), /** Owner mode: `probe`, `patch` or `unpatch` on the open controller. */ Patch(&'static str), /** What answers at the address that did not work. */ Check(String), /** A press on the page of the AI. */ Ai(&'static str), /** The sign-in of a device. */ Forget }
+pub(crate) enum Todo { Connect(Goal), Disconnect(After), Discover, SignIn, Certificate, SignOut, Systems, RemoteAdd, Backup, Progress, Copy, Mark(bool), Navigators, PullExtras, /** Is the plan of this name newer on the system? */ PlanNewer(String), #[cfg(feature = "owner")] Patch(&'static str), /** What answers at the address that did not work. */ Check(String), /** A press on the page of the AI. */ Ai(&'static str), /** The sign-in of a device. */ Forget }
 /// A system that somebody wants to open.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Goal { /** Through the account: `host` is the controller id then. */ pub remote: bool, pub host: String, pub port: u16, pub cert: String, pub key: String, /** As the dealer knows it. Empty: a new address. */ pub name: String, /** The controller's own id from the last time. Empty: not known. */ pub uuid: String, /** The name is OvrC's: the project may have another one, and is the right house all the same. */ pub loose: bool, pub look_only: bool }
@@ -153,6 +153,7 @@ impl Parts {
         self.ready = true;
         // Owner mode: this computer's own certificate is made here, on the first run, before any
         // controller is opened. It costs nothing when it is there already.
+        #[cfg(feature = "owner")]
         let _ = cert::own_identity();
         if let Some(k) = cx.settings.get("shell").and_then(|v| serde_json::from_value(v.clone()).ok()) { let mut d = self.desk.get(); d.keep = k; d.keep.renew() }
         self.desk.get().wake = Some(cx.ctx.clone());
@@ -308,10 +309,14 @@ impl Parts {
                     self.start.problem = None;
                     if self.window == Some(Window::Connect) { self.window = None }
                     // Owner mode: how the open controller stands with this program's own certificate.
-                    self.start.patch = None;
-                    self.start.patch_error = None;
-                    self.jobs.start(Todo::Patch("probe"), cx.run("system", "probe", json!({})));
+                    #[cfg(feature = "owner")]
+                    {
+                        self.start.patch = None;
+                        self.start.patch_error = None;
+                        self.jobs.start(Todo::Patch("probe"), cx.run("system", "probe", json!({})));
+                    }
                 }
+                #[cfg(feature = "owner")]
                 (Todo::Patch(op), Ok(v)) => {
                     self.start.patch_error = None;
                     match op {
@@ -321,6 +326,7 @@ impl Parts {
                     }
                     self.start.patch = Some(v);
                 }
+                #[cfg(feature = "owner")]
                 (Todo::Patch(op), Err(e)) => {
                     log().push(Entry::new(Level::Error, Source::Ui, op, &e.message));
                     self.start.patch = None;
@@ -336,8 +342,11 @@ impl Parts {
                 }
                 (Todo::Disconnect(then), Ok(_)) => {
                     self.start.problem = None;
-                    self.start.patch = None;
-                    self.start.patch_error = None;
+                    #[cfg(feature = "owner")]
+                    {
+                        self.start.patch = None;
+                        self.start.patch_error = None;
+                    }
                     let quiet = std::mem::take(&mut self.quiet);
                     match then {
                         After::Exit => go(cx.ctx),

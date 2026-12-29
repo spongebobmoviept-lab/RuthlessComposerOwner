@@ -8,6 +8,10 @@ publish.workspace = true
 
 # You own this file. You may add any line from [workspace.dependencies] in the workspace
 # Cargo.toml as `name.workspace = true`. Anything that is not in that table: report it.
+[features]
+# The probe/patch/unpatch ops and the certificate module they use.
+owner = ["c4-core/owner"]
+
 [dependencies]
 c4-core = { workspace = true, features = ["cloud"] }
 c4-ctx.workspace = true

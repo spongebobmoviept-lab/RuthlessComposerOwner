@@ -16,8 +16,10 @@ pub(crate) fn own() -> PathBuf { std::env::var_os("COMPOSER_CONFIG").map_or_else
 /// The program's own certificate, made on first run if it is not there: a root authority of its own
 /// and a client certificate signed by it, both in the settings folder, the key never leaving this
 /// computer. A controller that has the patch installed answers it; no dealer sign-in is involved.
+#[cfg(feature = "owner")]
 pub(crate) fn own_identity() -> Option<area::c4_ctx::c4_core::Identity> { identity_in(&own()) }
 /// The same, in a given settings folder (tests, and callers that already know it).
+#[cfg(feature = "owner")]
 pub(crate) fn identity_in(settings: &Path) -> Option<area::c4_ctx::c4_core::Identity> {
     let folder = area::c4_ctx::c4_core::identity::folder(settings);
     let _ = area::c4_ctx::c4_core::identity::ensure(&folder);

@@ -319,7 +319,7 @@ dependencies = [
 
 [[package]]
 name = "area"
-version = "0.2.41-owner.1"
+version = "0.2.41"
 dependencies = [
  "c4-ctx",
  "chrono",
@@ -1513,7 +1513,7 @@ dependencies = [
 
 [[package]]
 name = "composer"
-version = "0.2.41-owner.1"
+version = "0.2.41"
 dependencies = [
  "area",
  "c4-ai",
@@ -2383,7 +2383,7 @@ checksum = "64cd1e32ddd350061ae6edb1b082d7c54915b5c672c389143b9a63403a109f24"
 
 [[package]]
 name = "field"
-version = "0.2.41-owner.1"
+version = "0.2.41"
 dependencies = [
  "area",
  "base64 0.22.1",
@@ -3548,7 +3548,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "kit"
-version = "0.2.41-owner.1"
+version = "0.2.41"
 dependencies = [
  "base64 0.22.1",
  "c4-letters",
@@ -5319,7 +5319,7 @@ dependencies = [
 
 [[package]]
 name = "reader"
-version = "0.2.41-owner.1"
+version = "0.2.41"
 dependencies = [
  "c4-area-docs",
  "eframe",
@@ -6893,7 +6893,7 @@ dependencies = [
 
 [[package]]
 name = "ui-actions"
-version = "0.2.41-owner.1"
+version = "0.2.41"
 dependencies = [
  "area",
  "c4-area-agents",
@@ -6912,7 +6912,7 @@ dependencies = [
 
 [[package]]
 name = "ui-agents"
-version = "0.2.41-owner.1"
+version = "0.2.41"
 dependencies = [
  "area",
  "c4-area-agents",
@@ -6929,7 +6929,7 @@ dependencies = [
 
 [[package]]
 name = "ui-connections"
-version = "0.2.41-owner.1"
+version = "0.2.41"
 dependencies = [
  "area",
  "c4-area-connections",
@@ -6943,7 +6943,7 @@ dependencies = [
 
 [[package]]
 name = "ui-docs"
-version = "0.2.41-owner.1"
+version = "0.2.41"
 dependencies = [
  "area",
  "c4-ai",
@@ -6960,7 +6960,7 @@ dependencies = [
 
 [[package]]
 name = "ui-drivers"
-version = "0.2.41-owner.1"
+version = "0.2.41"
 dependencies = [
  "area",
  "c4-area-drivers",
@@ -6974,7 +6974,7 @@ dependencies = [
 
 [[package]]
 name = "ui-media"
-version = "0.2.41-owner.1"
+version = "0.2.41"
 dependencies = [
  "arboard",
  "area",
@@ -7012,7 +7012,7 @@ dependencies = [
 
 [[package]]
 name = "ui-plan"
-version = "0.2.41-owner.1"
+version = "0.2.41"
 dependencies = [
  "area",
  "c4-area-plan",
@@ -7026,7 +7026,7 @@ dependencies = [
 
 [[package]]
 name = "ui-script"
-version = "0.2.41-owner.1"
+version = "0.2.41"
 dependencies = [
  "area",
  "c4-area-agents",
@@ -7041,7 +7041,7 @@ dependencies = [
 
 [[package]]
 name = "ui-shell"
-version = "0.2.41-owner.1"
+version = "0.2.41"
 dependencies = [
  "aho-corasick",
  "area",
@@ -7070,7 +7070,7 @@ dependencies = [
 
 [[package]]
 name = "ui-system"
-version = "0.2.41-owner.1"
+version = "0.2.41"
 dependencies = [
  "area",
  "base64 0.22.1",
@@ -7097,7 +7097,7 @@ dependencies = [
 
 [[package]]
 name = "ui-tools"
-version = "0.2.41-owner.1"
+version = "0.2.41"
 dependencies = [
  "area",
  "c4-area-lab",

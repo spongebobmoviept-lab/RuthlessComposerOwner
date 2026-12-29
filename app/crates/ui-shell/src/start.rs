@@ -88,7 +88,9 @@ pub struct Start {
     aside: Option<String>,
     /// Owner mode: what the open controller said about this program's own certificate (the answer of
     /// `probe`, `patch` or `unpatch`), and what went wrong when one of them did.
+    #[cfg_attr(not(feature = "owner"), allow(dead_code))]
     pub patch: Option<Value>,
+    #[cfg_attr(not(feature = "owner"), allow(dead_code))]
     pub patch_error: Option<String>,
 }
 
@@ -109,7 +111,7 @@ pub(crate) fn kept_out(error: &str) -> bool { error.contains("No route to host (
 pub fn advice(error: &str) -> &'static str {
     let e = error.to_lowercase();
     let has = |w: &[&str]| w.iter().any(|w| e.contains(w));
-    if has(&["unknown ca"]) { "The controller does not take this computer's certificate yet. Connect with a dealer certificate once and press Install patch beside Connect; owner mode needs nothing else." }
+    if has(&["unknown ca"]) { "The controller does not trust this computer's certificate yet." }
     else if has(&[NONE]) { "Choose the dealer certificate first. Without it no controller answers." }
     else if has(&["handshake in time", "no reply", "did not answer"]) { "The controller took the connection but did not answer. It is busy or starting up. Wait a minute, then try once more." }
     else if has(&["refused"]) { "Nothing answers at that address. Check it; the controller may also be restarting." }
@@ -647,15 +649,21 @@ impl Parts {
         ui.add_space(4.0);
         // Owner mode: the one switch that takes the dealer sign-in out of the page. What opens a
         // controller then is this computer's own certificate, and the patch installed beside Connect.
-        let mut owner = self.desk.get().keep.owner;
-        if controls::switch(ui, &mut owner, "Owner mode (skip dealer sign-in)")
-            .on_hover_text("On: no dealer certificate and no sign-in. Connect with this computer's own certificate, which a controller answers once Install patch was pressed beside Connect. Off: everything as before.")
-            .changed()
-        {
-            let mut d = self.desk.get();
-            d.keep.owner = owner;
-            d.changed();
-        }
+        #[cfg(feature = "owner")]
+        let owner = {
+            let mut owner = self.desk.get().keep.owner;
+            if controls::switch(ui, &mut owner, "Owner mode (skip dealer sign-in)")
+                .on_hover_text("On: no dealer certificate and no sign-in. Connect with this computer's own certificate, which a controller answers once Install patch was pressed beside Connect. Off: everything as before.")
+                .changed()
+            {
+                let mut d = self.desk.get();
+                d.keep.owner = owner;
+                d.changed();
+            }
+            owner
+        };
+        #[cfg(not(feature = "owner"))]
+        let owner = false;
         // In order, the dealer certificate only says how long it is good. Its boxes are there when there is none, when
         // something is wrong with it, and when somebody wants another one.
         let row = self.typed_row(rows);
@@ -669,6 +677,7 @@ impl Parts {
         let refused = self.start.problem.as_ref().is_some_and(|p| about_certificate(&p.text));
         let before = !refused && facts.as_deref().is_some_and(|f| f.as_ref().is_ok_and(|f| f.print == no));
         if owner {
+            #[cfg(feature = "owner")]
             self.owner_line(ui);
         } else if good && !refused && !before && !self.start.change && !self.start.pick.open() {
             if facts.as_deref().is_some_and(|f| f.as_ref().is_ok_and(Facts::soon)) { cert::state(ui, used.as_ref().unwrap_or(&Pair::default()), demo) }
@@ -721,8 +730,11 @@ impl Parts {
         // A house that somebody else looks after so far: that is not done by connecting, but in the tab OvrC.
         ui.add_space(10.0);
         // Owner mode: the two buttons that touch certificates, right beside Connect.
-        self.patch_row(ui, cx, status, busy);
-        ui.add_space(10.0);
+        #[cfg(feature = "owner")]
+        {
+            self.patch_row(ui, cx, status, busy);
+            ui.add_space(10.0);
+        }
         if controls::link(ui, "Another dealer has this system. Take it over...").on_hover_text("Step by step, in the tab OvrC. Nothing is sent before you say yes.").clicked() {
             self.window = None;
             cx.publish(area::Msg::Show("ovrc"));
@@ -735,6 +747,7 @@ impl Parts {
 
     /// Owner mode on the page, where the dealer certificate would stand: what opens the controller
     /// instead, and what is needed for it.
+    #[cfg(feature = "owner")]
     fn owner_line(&self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             Icon::Key.show(ui);
@@ -746,6 +759,7 @@ impl Parts {
     /// The line under Connect: what this controller says about the program's own certificate, with
     /// Install patch and Remove patch beside it. Both act on the open system; the session stays open.
     /// With a dealer certificate neither is needed, and nothing here is pressed by itself.
+    #[cfg(feature = "owner")]
     fn patch_row(&mut self, ui: &mut Ui, cx: &mut Cx, status: &Value, busy: bool) {
         if let Some(e) = self.start.patch_error.clone() {
             states::note(ui, Icon::Warning, &e);

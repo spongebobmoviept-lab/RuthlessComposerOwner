@@ -10,6 +10,10 @@ publish.workspace = true
 name = "composer-mcp"
 path = "src/bin/composer-mcp.rs"
 
+[features]
+# The owner-mode switch, the two buttons and this computer's own certificate.
+owner = ["c4-core/owner", "c4-area-system/owner"]
+
 [dependencies]
 kit.workspace = true
 area.workspace = true

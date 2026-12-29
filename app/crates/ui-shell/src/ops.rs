@@ -46,9 +46,11 @@ fn identity(desk: &Shared, args: &Args, host: &str, port: u16) -> Result<Option<
     let known = d.keep.systems.iter().find(|s| s.host.eq_ignore_ascii_case(host) && s.port == port);
     let known = known.cloned();
     let usual = (d.keep.cert.clone(), d.keep.key.clone());
+    #[cfg(feature = "owner")]
     let owner = d.keep.owner;
     drop(d);
     // Owner mode, on the sign-in page: no dealer certificate is looked for and nothing is signed in.
+    #[cfg(feature = "owner")]
     if owner {
         return crate::cert::own_identity().map(Some).ok_or_else(|| {
             AreaError::bad_request("This computer's own certificate could not be made. Check that the settings folder can be written to.")
@@ -62,8 +64,12 @@ fn identity(desk: &Shared, args: &Args, host: &str, port: u16) -> Result<Option<
             (c, k) => { crate::proof::check(c, k).map_err(|b| AreaError::bad_request(b.text))?; return Ok(Some(Identity::new(c, k))) }
         }
     }
-    // No dealer certificate anywhere: this computer's own, made on first run. Nothing is signed in.
-    Ok(crate::cert::own_identity())
+    // No dealer certificate anywhere: this computer's own (owner mode), or nothing at all.
+    #[cfg(feature = "owner")]
+    let fallback = Ok(crate::cert::own_identity());
+    #[cfg(not(feature = "owner"))]
+    let fallback = Ok(None);
+    fallback
 }
 pub async fn run(desk: &Shared, op: &str, args: Value, ctx: &Ctx) -> AreaResult {
     let raw = args.clone();
@@ -217,6 +223,7 @@ mod tests {
         assert_eq!(said(std::io::Error::other("something else")), "The network could not be searched: network error: something else");
     }
 
+    #[cfg(feature = "owner")]
     #[test]
     fn owner_mode_opens_with_this_computers_own_certificate() {
         let t = tempfile::tempdir().unwrap();
