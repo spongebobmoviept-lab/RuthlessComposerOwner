@@ -14,7 +14,9 @@
   <a href="../../issues/new/choose">Report a bug</a>
 </p>
 
-Ruthless Composer is a free program for setting up and servicing Control4 systems. It has the pages you already know, in the places you expect them, and it runs on a Mac or Linux as well as Windows.
+Ruthless Composer is a free program for setting up and servicing Control4 systems — whether you are a dealer working on customers' systems or a homeowner working on your own. It has the pages you already know, in the places you expect them, and it runs on a Mac or Linux as well as Windows.
+
+**Homeowners get the whole program** — every page and all the programming of your own house, the same as a dealer, not a cut-down version. See [Who can use it?](#who-can-use-it) and [Using an existing certificate](docs/jailbreak.md).
 
 It also puts an end to the pile of extra programs. Diagnostics, updates, device logs, a network scanner, live cameras and your OvrC account are all in the same window.
 
@@ -82,7 +84,7 @@ The **[full list](docs/coming-from-composer.md)** has every menu of Composer Pro
 | | Today |
 |---|---|
 | **Dealers and installers** | Everything on this page, with your own dealer account |
-| **Homeowners** | The network tools, the planner and the guides — and, if your controller was opened with the [Control4 jailbreak](https://github.com/black-ops-drivers/Control4.Jailbreak), full programming of your own house with its certificate ([how](docs/jailbreak.md)). A built-in sign-in for your own house is what we're building next |
+| **Homeowners** | **The whole program for your own house** — every page and all the programming, the same as a dealer, not a cut-down version. The program makes its own certificate and asks your controller to trust it; or, if you already opened your controller with the [Control4 jailbreak](https://github.com/black-ops-drivers/Control4.Jailbreak), it uses that certificate instead ([how](docs/jailbreak.md)) |
 | **Just curious** | The example house and the network tools, with no account at all |
 
 ## Found a bug?
@@ -97,7 +99,7 @@ Choose **Help > Report Issue...** and write what happened. The program takes out
 
 - **OvrC:** some of its pages still show errors.
 - **The touch screen in Navigator:** it's our own drawing for now. It will get the real icons of the house.
-- **Homeowners:** a sign-in for your own house.
+- **Homeowners:** an easier built-in sign-in for your own house. The full program already works today — it sets up its own certificate, or uses a jailbreak's.
 - **Cameras:** sound, and pictures from H.265 cameras.
 
 Something missing? [Tell us](../../issues/new/choose).
