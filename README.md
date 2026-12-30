@@ -82,7 +82,7 @@ The **[full list](docs/coming-from-composer.md)** has every menu of Composer Pro
 | | Today |
 |---|---|
 | **Dealers and installers** | Everything on this page, with your own dealer account |
-| **Homeowners** | The network tools, the planner and the guides. We think you should be able to work on the system in your own house, and that is what we want to build next |
+| **Homeowners** | The network tools, the planner and the guides — and, if your controller was opened with the [Control4 jailbreak](https://github.com/black-ops-drivers/Control4.Jailbreak), full programming of your own house with its certificate ([how](docs/jailbreak.md)). A built-in sign-in for your own house is what we're building next |
 | **Just curious** | The example house and the network tools, with no account at all |
 
 ## Found a bug?
@@ -149,6 +149,14 @@ No customer data goes to us. It looks at this GitHub page for new versions and n
 <br>
 
 Macs with Apple silicon (M1 or newer). There is no download for Intel Macs yet.
+
+</details>
+
+<details>
+<summary><b>Already opened your controller with the Control4 jailbreak?</b></summary>
+<br>
+
+Then you're set. Homeowner mode connects with the certificate the [Control4 jailbreak](https://github.com/black-ops-drivers/Control4.Jailbreak) put on your controller — point the program at that certificate under **Settings > Certificate** and connect on your own network. No dealer account, and nothing on the controller changes. [More here](docs/jailbreak.md).
 
 </details>
 

@@ -251,8 +251,16 @@ impl Parts {
         // Composer's own words. The choice is the program's, not the page's: it holds for the next system that opens.
         let mut shut = cx.settings.flag("tree.collapsed");
         if controls::switch(ui, &mut shut, "Load project tree collapsed on open").on_hover_text("On: the tree shows the rooms, closed. Off: the devices in them too. Holds from the next connection on.").changed() { cx.settings.set("tree.collapsed", shut) }
-        controls::heading(ui, "Dealer certificate");
-        controls::hint(ui, crate::cert::ABOUT);
+        #[cfg(feature = "owner")]
+        let owner = k.owner;
+        #[cfg(not(feature = "owner"))]
+        let owner = false;
+        controls::heading(ui, if owner { "Certificate" } else { "Dealer certificate" });
+        controls::hint(ui, if owner {
+            "In owner mode this computer makes its own certificate, and a controller takes it once this computer is trusted. If the controller is already patched another way, for example a jailbreak, and you have its certificate and key, point to them here: they are used as they are, with no sign-in and nothing changed on the controller."
+        } else {
+            crate::cert::ABOUT
+        });
         let none = k.cert.trim().is_empty() && k.key.trim().is_empty();
         if none && cx.ops.status()["has_identity"] == true { states::note(ui, Icon::Key, "In use now: the certificate this program was started with. Choose files here to use another one.") }
         let now = (k.cert.clone(), k.key.clone());

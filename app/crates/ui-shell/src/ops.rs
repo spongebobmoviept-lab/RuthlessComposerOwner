@@ -49,9 +49,18 @@ fn identity(desk: &Shared, args: &Args, host: &str, port: u16) -> Result<Option<
     #[cfg(feature = "owner")]
     let owner = d.keep.owner;
     drop(d);
-    // Owner mode, on the sign-in page: no dealer certificate is looked for and nothing is signed in.
+    // Owner mode: a certificate the person already has (for example one from a jailbreak that the
+    // controller already trusts) is used when it is there and a good pair; otherwise this computer's
+    // own, and nothing is signed in. A path that is set but not a good pair is passed over, not an
+    // error: owner mode never forces a certificate, and the certificate page shows a bad pair in red.
     #[cfg(feature = "owner")]
     if owner {
+        for (c, k) in [(args.opt_str("cert")?.unwrap_or(""), args.opt_str("key")?.unwrap_or("")), known.as_ref().map_or(("", ""), |s| (&s.cert, &s.key)), (&usual.0, &usual.1)] {
+            let (c, k) = (c.trim(), k.trim());
+            if !c.is_empty() && !k.is_empty() && crate::proof::check(c, k).is_ok() {
+                return Ok(Some(Identity::new(c, k)));
+            }
+        }
         return crate::cert::own_identity().map(Some).ok_or_else(|| {
             AreaError::bad_request("This computer's own certificate could not be made. Check that the settings folder can be written to.")
         });
@@ -239,7 +248,7 @@ mod tests {
         // Off, and no dealer certificate anywhere: the program's own is what it can use.
         let off = identity(&desk, &args, "10.0.0.1", 5021).unwrap().expect("a certificate");
         assert!(at(&off.cert_path) && at(&off.key_path), "{}", off.cert_path.display());
-        // On: the same certificate, and dealer files that are set are not looked at.
+        // On, with a path set that is not a good pair: it is passed over, and the program's own is used.
         {
             let mut d = desk.get();
             d.keep.owner = true;
@@ -248,6 +257,17 @@ mod tests {
         }
         let on = identity(&desk, &args, "10.0.0.1", 5021).unwrap().expect("a certificate");
         assert_eq!(on.cert_path, off.cert_path);
+        // On, with a real certificate the person already has (for example one a jailbroken controller
+        // already trusts): it is used in owner mode, instead of this computer's own.
+        let other = crate::cert::identity_in(&t.path().join("other")).expect("a second certificate");
+        {
+            let mut d = desk.get();
+            d.keep.cert = other.cert_path.display().to_string();
+            d.keep.key = other.key_path.display().to_string();
+        }
+        let have = identity(&desk, &args, "10.0.0.1", 5021).unwrap().expect("a certificate");
+        assert_eq!(have.cert_path, other.cert_path);
+        assert_ne!(have.cert_path, off.cert_path);
         // Off again, with a real pair chosen: that pair is the one used.
         {
             let mut d = desk.get();
