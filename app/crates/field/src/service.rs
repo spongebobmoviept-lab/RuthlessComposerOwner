@@ -18,7 +18,11 @@ use tokio::runtime::Handle;
 
 pub const KEY: &str = "field";
 /// The public page of the program: downloads, new versions, notices, and problems that people tell of.
+/// The homeowner edition is its own project, so it tracks its own repository for all of these.
+#[cfg(not(feature = "owner"))]
 pub const PUBLIC: &str = "spongebobmoviept-lab/RuthlessComposer";
+#[cfg(feature = "owner")]
+pub const PUBLIC: &str = "spongebobmoviept-lab/RuthlessComposerOwner";
 pub const OPS: &[OpInfo] = &[
     OpInfo::read("status", "Problem reports, GitHub and updates at a glance: what is connected, what waits, which version runs. update has when new versions were last looked for (checked), the last look that failed with its reason (check_failed, null once one works) and when it looks again by itself (next_check); times in milliseconds since 1970"),
     OpInfo::read("reports", "Reports on this computer, newest first").args("{ limit?: number }"),

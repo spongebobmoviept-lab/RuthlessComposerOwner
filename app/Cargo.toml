@@ -58,7 +58,7 @@ ui-net = ["dep:ui-net"]
 ovrc-stand-in = ["ui-net", "ui-net?/ovrc-stand-in"]
 # Owner mode build: the dealer tool plus this computer's own certificate and the controller-trust
 # buttons. Off by default (the public dealer build); `--features owner` makes the combined tool.
-owner = ["ui-shell?/owner", "c4-mcp/owner"]
+owner = ["ui-shell?/owner", "c4-mcp/owner", "field?/owner"]
 
 [dependencies]
 kit.workspace = true
