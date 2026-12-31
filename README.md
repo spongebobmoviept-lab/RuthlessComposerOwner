@@ -10,9 +10,9 @@
 <p align="center"><a href="../../releases/tag/v0.2.41"><img src="docs/pictures/banner.png" width="100%" alt="Ruthless Composer 0.2.41 — Homeowner Edition. Program your own Control4 from Windows, Mac or Linux. Free."></a></p>
 
 <p align="center">
-  <a href="../../releases/download/v0.2.41/composer-0.2.41-homeowner-windows-x86_64.zip"><img src="docs/pictures/get-windows.svg" width="270" alt="Windows — Homeowner edition"></a>
-  <a href="../../releases/download/v0.2.41/composer-0.2.41-homeowner-macos-aarch64.dmg"><img src="docs/pictures/get-mac.svg" width="270" alt="Mac — Homeowner edition"></a>
-  <a href="../../releases/download/v0.2.41/composer-0.2.41-homeowner-linux-x86_64.deb"><img src="docs/pictures/get-linux.svg" width="270" alt="Linux — Homeowner edition"></a>
+  <a href="../../releases/download/v0.2.42/composer-0.2.42-homeowner-windows-x86_64.zip"><img src="docs/pictures/get-windows.svg" width="270" alt="Windows — Homeowner edition"></a>
+  <a href="../../releases/download/v0.2.42/composer-0.2.42-homeowner-macos-aarch64.dmg"><img src="docs/pictures/get-mac.svg" width="270" alt="Mac — Homeowner edition"></a>
+  <a href="../../releases/download/v0.2.42/composer-0.2.42-homeowner-linux-x86_64.deb"><img src="docs/pictures/get-linux.svg" width="270" alt="Linux — Homeowner edition"></a>
 </p>
 
 <p align="center">
