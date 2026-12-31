@@ -15,6 +15,7 @@ exe=""
 export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$app=app --remap-path-prefix=$native=native --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=$HOME=home"
 export CARGO_PROFILE_RELEASE_STRIP=${STRIP:-debuginfo}
 features=(); [ -n "${FEATURES:-}" ] && features=(--no-default-features --features "$FEATURES")
+[ "${OWNER:-}" = 1 ] && features+=(--features owner)  # owner build: default features plus owner mode
 link=()
 if [ "$(uname -s)" = Linux ]; then
   # glibc 2.43 has a new version of this one function; without this the program would not start on

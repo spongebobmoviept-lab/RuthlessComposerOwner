@@ -49,7 +49,20 @@ impl App {
         let ctx = ui.ctx().clone();
         let all = ui.max_rect();
         ui.painter().rect_filled(all, CornerRadius::ZERO, c.window);
-        let top = Rect::from_min_size(all.min, vec2(all.width(), 34.0));
+        // Homeowner edition: a standing band across the very top, so you always know which edition this is
+        // and never confuse it with the dealer program. The dealer build has no band (band_h = 0).
+        #[cfg(feature = "owner")]
+        let band_h = 26.0;
+        #[cfg(not(feature = "owner"))]
+        let band_h = 0.0;
+        #[cfg(feature = "owner")]
+        {
+            let band = Rect::from_min_size(all.min, vec2(all.width(), band_h));
+            ui.painter().rect_filled(band, CornerRadius::ZERO, c.warn);
+            ui.painter().text(band.center(), Align2::CENTER_CENTER, "HOMEOWNER EDITION — programming your own Control4 system", FontId::new(13.0, egui::FontFamily::Proportional), egui::Color32::BLACK);
+            ui.painter().hline(band.x_range(), band.bottom() - 0.5, Stroke::new(1.0, c.line));
+        }
+        let top = Rect::from_min_size(pos2(all.left(), all.top() + band_h), vec2(all.width(), 34.0));
         let foot = Rect::from_min_max(pos2(all.left(), all.bottom() - 26.0), all.max);
         let nav = Rect::from_min_max(pos2(all.left(), top.bottom()), pos2(all.left() + if self.narrow { 50.0 } else { 100.0 }, foot.top()));
         let mut main = Rect::from_min_max(pos2(nav.right(), top.bottom()), pos2(all.right(), foot.top()));

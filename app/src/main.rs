@@ -93,7 +93,12 @@ fn main() -> eframe::Result {
     // As it stood the last time, unless this start says something about it. A run by steps is the same every time.
     let by_itself = hand || !steps.trim_matches([';', ' ']).is_empty();
     let stood = if by_itself || size.is_some() || at.is_some() || max { Stood { size: size.unwrap_or(window::FIRST), max, ..Default::default() } } else { saved::Saved::load(&saved::config_dir()).window.unwrap_or_default() };
-    let mut viewport = stood.begin(egui::ViewportBuilder::default().with_min_inner_size([LEAST.0, LEAST.1]).with_title("Composer").with_app_id("c4composer"));
+    // The window title carries the edition too, so the homeowner build is never mistaken for the dealer one.
+    #[cfg(feature = "owner")]
+    const TITLE: &str = "Composer — Homeowner Edition";
+    #[cfg(not(feature = "owner"))]
+    const TITLE: &str = "Composer";
+    let mut viewport = stood.begin(egui::ViewportBuilder::default().with_min_inner_size([LEAST.0, LEAST.1]).with_title(TITLE).with_app_id("c4composer"));
     if let Some((x, y)) = at { viewport = viewport.with_position([x, y]) }
     // On Windows and on a Mac the program file and the app carry it. The picture is made by package/macos/icon.py.
     #[cfg(target_os = "linux")]
@@ -101,7 +106,7 @@ fn main() -> eframe::Result {
     let slot = std::sync::Arc::new(std::sync::Mutex::new(None::<Ops>));
     let keep = slot.clone();
     let recording = record.is_some();
-    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| eframe::run_native("Composer", eframe::NativeOptions { viewport, ..Default::default() }, Box::new(move |cc| {
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| eframe::run_native(TITLE, eframe::NativeOptions { viewport, ..Default::default() }, Box::new(move |cc| {
         composer::display::watch(cc);
         composer::parting::listen(cc);
         window::put_right(cc, &stood);

@@ -1,9 +1,18 @@
-<p align="center"><a href="../../releases/tag/v0.2.41"><img src="docs/pictures/banner.png" width="100%" alt="Ruthless Composer 0.2.41: the first beta is here. Program Control4 from Windows, Mac or Linux. Free."></a></p>
+<!-- EDITION BANNER -->
+> [!IMPORTANT]
+> ### 🏠 This is the **Homeowner edition** — for programming your *own* Control4 system.
+> It is the **same program** as the dealer version, only with homeowner sign-in: it makes its own certificate, with no dealer account. Bugs and fixes are shared between the two.
+> **Are you a dealer, working on customers' systems?** → **[Go to the Dealer edition »](https://github.com/spongebobmoviept-lab/RuthlessComposer)**
+
+> [!NOTE]
+> **Heads-up, and sorry:** the download buttons on this page used to point at the *dealer* build by mistake, so some people downloaded the wrong program. That is fixed — the buttons below are the homeowner edition. If you got the dealer one from here, please download again.
+
+<p align="center"><a href="../../releases/tag/v0.2.41"><img src="docs/pictures/banner.png" width="100%" alt="Ruthless Composer 0.2.41 — Homeowner Edition. Program your own Control4 from Windows, Mac or Linux. Free."></a></p>
 
 <p align="center">
-  <a href="https://github.com/spongebobmoviept-lab/RuthlessComposer/releases/download/v0.2.41/composer-0.2.41-windows-x86_64.zip"><img src="docs/pictures/get-windows.svg" width="270" alt="Windows"></a>
-  <a href="https://github.com/spongebobmoviept-lab/RuthlessComposer/releases/download/v0.2.41/composer-0.2.41-macos-aarch64.dmg"><img src="docs/pictures/get-mac.svg" width="270" alt="Mac"></a>
-  <a href="https://github.com/spongebobmoviept-lab/RuthlessComposer/releases/download/v0.2.41/composer-0.2.41-linux-x86_64.deb"><img src="docs/pictures/get-linux.svg" width="270" alt="Linux"></a>
+  <a href="../../releases/download/v0.2.41/composer-0.2.41-homeowner-windows-x86_64.zip"><img src="docs/pictures/get-windows.svg" width="270" alt="Windows — Homeowner edition"></a>
+  <a href="../../releases/download/v0.2.41/composer-0.2.41-homeowner-macos-aarch64.dmg"><img src="docs/pictures/get-mac.svg" width="270" alt="Mac — Homeowner edition"></a>
+  <a href="../../releases/download/v0.2.41/composer-0.2.41-homeowner-linux-x86_64.deb"><img src="docs/pictures/get-linux.svg" width="270" alt="Linux — Homeowner edition"></a>
 </p>
 
 <p align="center">
