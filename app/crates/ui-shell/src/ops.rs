@@ -61,6 +61,10 @@ fn identity(desk: &Shared, args: &Args, host: &str, port: u16) -> Result<Option<
                 return Ok(Some(Identity::new(c, k)));
             }
         }
+        // Nothing of their own: a certificate the community jailbreak already left on this computer
+        // is opened and used if it is there, so a homeowner who used it just connects. Otherwise this
+        // computer makes and uses its own.
+        if let Some(id) = crate::cert::jailbreak_identity() { return Ok(Some(id)); }
         return crate::cert::own_identity().map(Some).ok_or_else(|| {
             AreaError::bad_request("This computer's own certificate could not be made. Check that the settings folder can be written to.")
         });

@@ -25,6 +25,39 @@ pub(crate) fn identity_in(settings: &Path) -> Option<area::c4_ctx::c4_core::Iden
     let _ = area::c4_ctx::c4_core::identity::ensure(&folder);
     area::c4_ctx::c4_core::identity::client(&folder).ok()
 }
+/// The password the community Control4 jailbreak (github.com/black-ops-drivers/Control4.Jailbreak)
+/// locks its `composer.p12` with. It is a fixed constant baked into that open-source tool, the same
+/// for everyone who uses it (its `Constants.cs`), not a secret and not per-machine — which is the
+/// only reason the certificate can be opened without the person typing anything.
+#[cfg(feature = "owner")]
+const JAILBREAK_PW: &str = "R8lvpqtgYiAeyO8j8Pyd";
+/// A certificate the jailbreak already put on this computer, opened for the person. In owner mode,
+/// when they have chosen none of their own, a homeowner who used the jailbreak then just connects:
+/// no Settings, no password. If the file is not there — or a different tool made it with a different
+/// password — this gives back nothing and the usual paths (their own files, then this computer's own
+/// certificate) take over. The certificate and its key are written into the settings folder the same
+/// way choosing the file by hand would, so nothing special is remembered.
+#[cfg(feature = "owner")]
+pub(crate) fn jailbreak_identity() -> Option<area::c4_ctx::c4_core::Identity> { jailbreak_from(&jailbreak_paths(), &own()) }
+/// Where the jailbreak leaves `composer.p12`: under `%AppData%\Control4\Composer`. It is a Windows
+/// program, so on a Mac or Linux this is empty and nothing is looked for.
+#[cfg(feature = "owner")]
+fn jailbreak_paths() -> Vec<PathBuf> {
+    std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("Control4").join("Composer").join("composer.p12")).into_iter().collect()
+}
+/// Open the first of `paths` that is a good jailbreak certificate, into `dir`. An expired, missing or
+/// unreadable one, or one locked with another password, is passed over — never an error.
+#[cfg(feature = "owner")]
+fn jailbreak_from(paths: &[PathBuf], dir: &Path) -> Option<area::c4_ctx::c4_core::Identity> {
+    for p in paths {
+        let Ok(v) = opened(p, &[], JAILBREAK_PW, dir) else { continue };
+        let [cert, key] = &v[..] else { continue };
+        if proof::check(&cert.display().to_string(), &key.display().to_string()).is_ok_and(|f| f.good()) {
+            return Some(area::c4_ctx::c4_core::Identity::new(cert.clone(), key.clone()));
+        }
+    }
+    None
+}
 /// How many are listed to pick from.
 const LIST: usize = 6;
 /// The certificate and its key.
@@ -454,5 +487,43 @@ mod tests {
         let (v, alone) = find([t.path().to_path_buf()].into_iter());
         assert_eq!(v.iter().map(|f| called(f.path())).collect::<Vec<_>>(), ["b.pem", "a.pem", "shop.p12", "old.pem"]);
         assert_eq!(alone, ["lone.pem (a certificate without its key)"]);
+    }
+    #[cfg(feature = "owner")]
+    #[test]
+    fn a_jailbreak_certificate_is_opened_with_no_password_typed() {
+        let (t, own) = dir();
+        // A good certificate locked with the jailbreak's own fixed password: opened on its own.
+        let p = put(t.path(), "composer.p12", &cert("home", -10, 800).p12(JAILBREAK_PW, false));
+        assert!(jailbreak_from(&[p], &own).is_some(), "the jailbreak's certificate opens without the person typing anything");
+        // Passed over, never an error: another tool's password, an ended certificate, a file that is not there.
+        let other = put(t.path(), "other.p12", &cert("x", -10, 800).p12("some other password", false));
+        assert!(jailbreak_from(&[other], &own).is_none(), "a certificate locked with a different password is left alone");
+        let ended = put(t.path(), "ended.p12", &cert("old", -400, -20).p12(JAILBREAK_PW, false));
+        assert!(jailbreak_from(&[ended], &own).is_none(), "an ended certificate is not used");
+        assert!(jailbreak_from(&[t.path().join("not-there.p12")], &own).is_none(), "a missing file is not an error");
+    }
+    // Live check against a real controller. Ignored by default (CI never runs it). Give it a
+    // composer.p12 locked with the jailbreak's own password at JB_P12 and the controller at C4_HOST;
+    // it proves the auto-detect opens that file AND the certificate it yields connects, read-only.
+    //   JB_P12=/path/composer.p12 C4_HOST=<controller> cargo test -p ui-shell --features owner \
+    //     -- --ignored --nocapture live_jailbreak_autodetect_connects
+    #[cfg(feature = "owner")]
+    #[test]
+    #[ignore]
+    fn live_jailbreak_autodetect_connects() {
+        use area::c4_ctx::c4_core;
+        let host = std::env::var("C4_HOST").expect("set C4_HOST to the controller");
+        let p12 = PathBuf::from(std::env::var("JB_P12").expect("set JB_P12 to a jailbreak-password composer.p12"));
+        let t = dir().0;
+        let id = jailbreak_from(&[p12], &t.path().join("cfg")).expect("auto-detect opened the jailbreak-password certificate");
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let said = rt
+            .block_on(async {
+                let d = c4_core::Director::connect(&host, c4_core::DIRECTOR_PORT, &id).await?;
+                let info = d.director_info().await?;
+                c4_core::Result::Ok(c4_core::decode::director_info(&info.root))
+            })
+            .expect("connected to the controller with the auto-detected certificate");
+        println!("LIVE OK: auto-detected jailbreak certificate connected to director '{}' (item {})", said.name, said.dev_id);
     }
 }

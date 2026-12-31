@@ -2,7 +2,31 @@
 
 Ruthless Composer, newest first.
 
-## Unreleased — homeowner build
+## 0.2.42 — homeowner build
+
+- **Coming from the jailbreak now just works — no setup.** If you opened your
+  controller with the community
+  [Control4 jailbreak](https://github.com/black-ops-drivers/Control4.Jailbreak),
+  homeowner mode now finds the certificate the jailbreak left on your computer
+  and opens it for you by itself. Open Ruthless Composer and connect — no
+  Settings, no hunting for a file, no password to type.
+
+  _Why this note is here:_ 0.2.41 could already use the jailbreak's certificate,
+  but only if you went into **Settings > Certificate**, found the file yourself
+  and typed its password. For most people coming from the jailbreak that was a
+  confusing extra step — so it was effectively missing the "just connect" part.
+  This release does that step for you: the program knows where that jailbreak
+  puts the file and the one fixed password it locks it with (the same for
+  everyone who uses it), so it loads it automatically.
+
+  _Why it is safe:_ if there is no jailbreak certificate to find — or a
+  different tool made one with a different password — the program quietly falls
+  back to the old ways (a certificate you pick yourself, then one it makes for
+  itself). So this can only make connecting easier, never harder than before.
+  Checked against a live controller before release, and anyone coming from the
+  jailbreak should now be able to connect with nothing to set up.
+
+## 0.2.41 — homeowner build
 
 - **Works with a jailbreak you already have.** Homeowner mode now connects
   with any certificate your controller already trusts — including one installed
