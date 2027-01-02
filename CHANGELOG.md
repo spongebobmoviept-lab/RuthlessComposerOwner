@@ -18,6 +18,8 @@ Ruthless Composer, newest first.
   - Files made with this tool by 0.2.22 to 0.2.42 may be incomplete: make them again from the original.
 - **A click on a camera's page is no longer lost.** When the line about the live video came up at the very moment of a click,
   the buttons below it missed that click.
+- **The Linux download is the right version again.** The `.deb` file of 0.2.42 (Homeowner edition) had 0.2.41 inside. Every download is now
+  opened and checked for its version before it goes out.
 
 ## 0.2.42 — homeowner build
 

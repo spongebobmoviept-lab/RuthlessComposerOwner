@@ -43,6 +43,8 @@ The rule for every test of something that writes a file or changes a system: com
 by other code than the code under test. What a tool says about its own work is not a proof. And put the bug back once: a test
 that does not fail then tests nothing.
 
+Open every download before it is published and look which version is inside: a file name proves nothing.
+
 ## Packages
 
 `app/package/README.md` says how the downloads are made. A copy that you build and start directly has no launcher, so it cannot update itself.
