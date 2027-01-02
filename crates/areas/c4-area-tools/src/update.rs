@@ -25,6 +25,12 @@
 //! off is `CANCEL_PENDING_UPDATE`. the owner wanted it here, behind a safety step (Dec 25). **Nobody saw it work from this
 //! program**: a real controller was never updated with it.
 //!
+//! **Devices that are behind.** A touch screen can still run an older version than its controller, and Control4's list
+//! only names what is newer than the controller. Composer Pro then runs the update with the controller's OWN version,
+//! and the controller's Update Manager brings every device that is behind up to it. It is the same `START_UPDATE`, so
+//! it is sent here in the same way and behind the same safety step. **What a real controller answers to it was never
+//! seen from this program.**
+//!
 //! **OS 4 and later stay out.** Control4 decides for each house whether it may go there, and Composer asks Control4 before
 //! it lets anybody press Update. How it asks is not known here, so this program does not start such an update at all:
 //! going around the question would be going around Control4's permission.
@@ -134,6 +140,13 @@ impl Heard {
         }
     }
 
+    /// The devices that run an older version than the controller (`now`), with their names. One that is offline cannot be
+    /// updated, and one that is newer or whose version is no such number is not behind.
+    fn behind(&self, now: &str, who: impl Fn(i64) -> String) -> Vec<Value> {
+        let Some(now) = number(now) else { return vec![] };
+        self.devices.iter().filter(|(_, d)| d.online != Some(false) && number(&d.version).is_some_and(|v| v < now)).map(|(id, d)| json!({ "id": id, "name": who(*id), "version": d.version })).collect()
+    }
+
     /// The answer of the op. `who`: name and room of an item.
     fn json(&self, who: impl Fn(i64) -> (String, String)) -> Value {
         let (state, said) = match self.state {
@@ -203,6 +216,15 @@ async fn say(ctx: &Ctx, commands: Vec<String>, seconds: u64, enough: impl Fn(&He
     }
     Ok((asked, heard))
 }
+
+/// Ask the Update Manager for its devices. How many it named, and the ones that are behind the controller (`now`).
+async fn lagging(ctx: &Ctx, now: &str, seconds: u64) -> AreaResult<(usize, Vec<Value>)> {
+    let (_, h) = say(ctx, vec![device_command("GET_DEVICES_STATUS", "", "", "-1")], seconds, |h| !h.devices.is_empty()).await?;
+    let items = ctx.items().await?;
+    let names = Names::new(&items);
+    Ok((h.devices.len(), h.behind(now, |id| names.name(id))))
+}
+const NO_DEVICE: &str = "The Update Manager of this controller named no device, so it is not known whether one is behind.";
 
 /// `update_state`: the version the controller runs, and what its update service says: its state, every device with
 /// its version and status, and its messages. Listens for the answers for a few seconds.
@@ -320,13 +342,35 @@ async fn running(ctx: &Ctx) -> AreaResult<(String, bool)> {
 /// `update_versions`: what Control4 offers for this controller, and which of it can be started here.
 pub async fn versions(ctx: &Ctx, a: &Args) -> AreaResult {
     let fresh = a.bool_or("fresh", false)?;
-    let (now, _) = running(ctx).await?;
+    let (now, pc) = running(ctx).await?;
+    let offered = offered(ctx, &now, fresh, &Https::default()).await?;
+    versions_from(ctx, &now, pc, &offered).await
+}
+/// With the list in hand, so that it can be tried without asking Control4. `now`, `pc`: what the controller runs, and
+/// whether it is a virtual one.
+#[doc(hidden)]
+pub async fn versions_from(ctx: &Ctx, now: &str, pc: bool, offered: &[String]) -> AreaResult {
     let only = only(ctx).await;
-    let all: Vec<Value> = offered(ctx, &now, fresh, &Https::default()).await?.into_iter().filter(|v| only.as_ref().is_none_or(|o| v.contains(o.as_str()))).map(|v| { let ok = allowed(&v); json!({ "version": v, "here": ok, "why_not": if ok { "" } else { PERMISSION } }) }).collect();
+    let all: Vec<Value> = offered.iter().filter(|v| only.as_ref().is_none_or(|o| v.contains(o.as_str()))).map(|v| { let ok = allowed(v); json!({ "version": v, "here": ok, "why_not": if ok { "" } else { PERMISSION } }) }).collect();
+    // A device can be behind the controller although nothing newer is offered: the controller's own version brings it up.
+    let (named, behind) = if pc { (0, vec![]) } else { lagging(ctx, now, 3).await? };
+    let why = if pc {
+        "This is a virtual controller: it cannot be updated.".to_string()
+    } else if !allowed(now) {
+        PERMISSION.to_string()
+    } else if let Some(o) = only.as_ref().filter(|o| !now.contains(o.as_str())) {
+        format!("This controller only takes version {o}.")
+    } else if named == 0 {
+        NO_DEVICE.to_string()
+    } else if behind.is_empty() {
+        format!("Every device already runs {now}.")
+    } else {
+        String::new()
+    };
     // What starting one asks for, so that the page can say it before.
     let name = project(ctx).await.unwrap_or_default();
     let backup = !name.is_empty() && saved(ctx, &name).await;
-    Ok(json!({ "current_version": now, "versions": all, "project": name, "backup": backup }))
+    Ok(json!({ "current_version": now, "versions": all, "behind": behind, "catch_up": { "version": now, "here": why.is_empty(), "why_not": why }, "project": name, "backup": backup }))
 }
 /// The name of the project: it has to be typed.
 pub(crate) async fn project(ctx: &Ctx) -> AreaResult<String> {
@@ -339,7 +383,8 @@ pub(crate) async fn saved(ctx: &Ctx, name: &str) -> bool {
     let since = (chrono::Local::now() - chrono::Duration::hours(1)).format("%Y-%m-%dT%H:%M:%S").to_string();
     l["backups"].as_array().into_iter().flatten().any(|b| b["copy"] != true && b["complete"] == true && b["origin"] == "this" && b["system"].as_str().is_some_and(|s| s.trim() == name) && b["made"].as_str().is_some_and(|m| m >= since.as_str()))
 }
-/// `update_start`: start an OS update of the controller and all of its devices.
+/// `update_start`: start an OS update of the controller and all of its devices, or, with the controller's own version,
+/// of the devices that are behind it.
 pub async fn start(ctx: &Ctx, a: &Args) -> AreaResult {
     let (now, _) = running(ctx).await?;
     before(ctx, a).await?;
@@ -361,8 +406,10 @@ async fn before(ctx: &Ctx, a: &Args) -> AreaResult<(String, String)> {
 #[doc(hidden)]
 pub async fn start_from(ctx: &Ctx, a: &Args, offered: &[String]) -> AreaResult {
     let (version, name) = before(ctx, a).await?;
-    if !offered.contains(&version) { return Err(AreaError::conflict(format!("Control4 does not offer {version} for this controller. Nothing was sent."))) }
-    let (_, pc) = running(ctx).await?;
+    let (now, pc) = running(ctx).await?;
+    // The controller's own version is not on the list, which only has newer ones. It is what Composer Pro sends to bring devices that are behind up to the controller.
+    let own = !offered.contains(&version) && version == now.trim();
+    if !offered.contains(&version) && !own { return Err(AreaError::conflict(format!("Control4 does not offer {version} for this controller. Nothing was sent."))) }
     if pc { return Err(AreaError::conflict("This is a virtual controller: it cannot be updated.")) }
     if ctx.director().await?.is_project_locked().await.is_ok_and(|r| crate::util::scalar(&r.root).trim() == "1") { return Err(AreaError::conflict("The project is locked, so the controller is not updated. Nothing was sent.")) }
     if let Some(o) = only(ctx).await.filter(|o| !version.contains(o.as_str())) { return Err(AreaError::conflict(format!("This controller only takes version {o}. Nothing was sent."))) }
@@ -371,6 +418,14 @@ pub async fn start_from(ctx: &Ctx, a: &Args, offered: &[String]) -> AreaResult {
         Some(1) => {}
         Some(_) => return Err(AreaError::conflict("An update is running or waiting already. Nothing was sent.")),
         None => return Err(AreaError::conflict("The Update Manager of this controller does not answer. Nothing was sent.")),
+    }
+    // Its own version does something only when a device is behind: without one, nothing is sent at all.
+    let mut behind = vec![];
+    if own {
+        let named;
+        (named, behind) = lagging(ctx, &now, 5).await?;
+        if named == 0 { return Err(AreaError::conflict(format!("{NO_DEVICE} Nothing was sent."))) }
+        if behind.is_empty() { return Err(AreaError::new(409, "nothing_behind", format!("Every device already runs {version}. Nothing was sent."))) }
     }
     // Newer controllers say whether every device can go there. An older one does not know the question and stays silent.
     let ask = cmd_param("URL", format!("https://{HOST}{}", LISTS[0]), "STRING") + &cmd_param("TARGET_VERSION", &version, "STRING");
@@ -383,8 +438,14 @@ pub async fn start_from(ctx: &Ctx, a: &Args, offered: &[String]) -> AreaResult {
     if let Some(why) = refusal(&h) { return Err(AreaError::new(409, "refused", format!("The controller did not start the update: {why}"))) }
     let sure = matches!(h.state, Some(2 | 3)) || h.itself;
     ctx.invalidate("");
-    Ok(json!({ "version": version, "project": name, "started": sure, "messages": h.messages,
-        "note": if sure { "The update has started. Do not take the power from any device. The controller restarts, so the connection goes away; connect again when it is back." } else { "The command was sent, but the controller did not say that the update started. Look at the page before you try again: never start it twice." } }))
+    let note = if !sure {
+        "The command was sent, but the controller did not say that the update started. Look at the page before you try again: never start it twice.".to_string()
+    } else if own {
+        format!("The update has started: the devices that are behind are brought to {version}, the version of the controller. Do not take the power from any device. The controller may restart; if the connection goes away, connect again when it is back.")
+    } else {
+        "The update has started. Do not take the power from any device. The controller restarts, so the connection goes away; connect again when it is back.".to_string()
+    };
+    Ok(json!({ "version": version, "project": name, "started": sure, "messages": h.messages, "catch_up": own, "behind": behind, "note": note }))
 }
 /// "ERROR: component operation in progress"
 fn refusal(h: &Heard) -> Option<String> { h.messages.iter().find(|m| m.trim_start().to_uppercase().starts_with("ERROR")).cloned() }
@@ -427,6 +488,19 @@ mod tests {
         let v = h.json(|id| (format!("Item {id}"), String::new()));
         assert_eq!((&v["answered"], &v["state"], &v["offline"]), (&json!(true), &json!("idle"), &json!(1)));
         assert_eq!((&v["devices"][1]["target_version"], &v["devices"][1]["status"], &v["devices"][0]["address"]), (&json!("4.3.0.1"), &json!("Offline"), &json!("192.0.2.10")));
+    }
+
+    /// Behind is older than the controller, with or without "-res": not newer, not offline, not without a version.
+    #[test]
+    fn only_an_older_device_that_is_online_is_behind() {
+        let mut h = Heard::default();
+        for (id, version, online) in [(12, "3.4.3.741643", "<online>1</online>"), (40, "3.2.4.615802-res", "<online>1</online>"), (41, "3.4.3.727848", ""), (50, "3.2.4.615802-res", "<online>0</online>"), (60, "3.4.4.1-res", "<online>1</online>"), (70, "03.25", "<online>1</online>")] {
+            h.take(&notice(&format!("<update><status>device_status</status><deviceid>{id}</deviceid><version>{version}</version>{online}</update>")));
+        }
+        h.take(&notice("<update><status>device_progress</status><deviceid>80</deviceid><state>downloading</state></update>"));
+        let who = |id: i64| format!("Item {id}");
+        assert_eq!(h.behind("3.4.3.741643-res", who), [json!({ "id": 40, "name": "Item 40", "version": "3.2.4.615802-res" }), json!({ "id": 41, "name": "Item 41", "version": "3.4.3.727848" })]);
+        assert!(h.behind("3.2.4.615802-res", who).is_empty() && h.behind("", who).is_empty());
     }
 
     #[test]

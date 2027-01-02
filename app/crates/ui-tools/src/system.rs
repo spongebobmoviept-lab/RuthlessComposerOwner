@@ -39,6 +39,8 @@ pub struct System {
     looked_update: bool,
     version: String,
     start: Option<String>,
+    /// The window asks about the controller's own version, for the devices that are behind it, not about the chosen one.
+    own: bool,
     updates_at: Option<Instant>,
     ask: Option<Ask<Todo>>,
     jobs: Jobs<Todo>,
@@ -115,6 +117,13 @@ fn stop(name: &str, title: &str, off: &str, who: &Who) -> Ask<Todo> {
         (_, off) => format!("What stops: {off} It stays stopped until somebody presses Start here."),
     };
     Ask::danger(format!("Stop {what}{}?", who.on()), t, "Stop", Todo::Service { name: name.into(), what, on: false, who: who.clone() })
+}
+/// The devices that run an older version than their controller, in one sentence. Empty: none is behind.
+fn behind(offers: &Value) -> String {
+    let all: Vec<String> = offers["behind"].as_array().into_iter().flatten().map(|d| format!("{} runs {}", text(&d["name"]), text(&d["version"]))).collect();
+    if all.is_empty() { return String::new() }
+    let more = if all.len() > 3 { format!(" and {} more", all.len() - 3) } else { String::new() };
+    format!("{} {} behind the controller: {}{more}.", crate::many(all.len() as u64, "device"), if all.len() == 1 { "is" } else { "are" }, all[..all.len().min(3)].join(", "))
 }
 /// How one device stands with its update, and why it did not go: from what the Update Manager says about it.
 fn stands(d: &Value) -> String {
@@ -243,7 +252,10 @@ impl System {
         let name = text(&o["project"]);
         let named = kit::same_name(typed, &name);
         let (mut go, mut stop) = (false, false);
-        let open = kit::dialog::show(ctx, &format!("Update to {}?", self.version), 540.0, |ui| {
+        // Devices that are behind get the controller's own version: the same command, so the same window.
+        let (own, version) = if self.own { (true, text(&o["catch_up"]["version"])) } else { (false, self.version.clone()) };
+        let open = kit::dialog::show(ctx, &if own { format!("Update devices to {version}?") } else { format!("Update to {version}?") }, 540.0, |ui| {
+            if own { controls::value(ui, &format!("The controller already runs {version}. {} This brings every device that is behind up to the controller.", behind(o))); }
             states::note(ui, Icon::Warning, "The controller and every device it updates restart. The house does not work meanwhile, which can take an hour or more, and there is no way back to the old version from here.");
             controls::hint(ui, "The project stays as it is: rooms, devices, connections and programming. Do not take the power from any device until it is done. Nobody tried this from this program on a real controller yet.");
             ui.add_space(theme::sizes().pad);
@@ -252,7 +264,7 @@ impl System {
             go = controls::button_with(ui, Icon::Controller, "Start the Update", controls::Tone::Danger, named, "Type the name of the project first").clicked();
             stop = controls::button(ui, Icon::Close, "Cancel").clicked();
         });
-        if go { self.jobs.start(Todo::Update, cx.run("tools", "update_start", json!({ "version": self.version, "typed": typed.trim(), "confirm": true }))) }
+        if go { self.jobs.start(Todo::Update, cx.run("tools", "update_start", json!({ "version": version, "typed": typed.trim(), "confirm": true }))) }
         if go || stop || !open { self.start = None }
     }
     /// `fresh`: a button was pressed, so Control4 is asked now. By itself, what it said in the last hour is good.
@@ -276,6 +288,8 @@ impl System {
         let all: Vec<&Value> = o["versions"].as_array().into_iter().flatten().collect();
         let here: Vec<(String, String)> = all.iter().filter(|v| v["here"] == true).map(|v| (text(&v["version"]), text(&v["version"]))).collect();
         let away: Vec<&&Value> = all.iter().filter(|v| v["here"] != true).collect();
+        // The controller's own version, when a device is behind and it can be sent from here.
+        let own = (o["catch_up"]["here"] == true).then(|| text(&o["catch_up"]["version"]));
         let mut safe = false;
         controls::padded(ui, |ui| {
             let now = text(&o["current_version"]);
@@ -286,13 +300,27 @@ impl System {
                     let shown: Vec<(String, &str)> = here.iter().map(|(a, b)| (a.clone(), b.as_str())).collect();
                     controls::choice(ui, "Version to install", &mut self.version, &shown, 200.0);
                     let off = if o["backup"] != true { "Make a backup first" } else if self.jobs.running(|t| matches!(t, Todo::Update)) { "It is being started" } else { "" };
-                    if controls::button_with(ui, Icon::Controller, "Start Update...", controls::Tone::Danger, off.is_empty(), off).clicked() { self.start = Some(String::new()) }
+                    if controls::button_with(ui, Icon::Controller, "Start Update...", controls::Tone::Danger, off.is_empty(), off).clicked() { (self.own, self.start) = (false, Some(String::new())) }
                 });
                 if o["backup"] != true {
                     states::note(ui, Icon::Warning, "An update needs a whole backup of this project that is not older than an hour.");
                     safe = self.safe.ui(ui, cx);
                 }
                 controls::hint(ui, "This is the list Control4 gives for the version that runs now. When a version you want is not in it, install the newest one here first and look again: the way can go over a step in between.");
+            }
+            if let Some(to) = &own {
+                controls::row(ui, "Devices behind", |ui| {
+                    let off = if o["backup"] != true { "Make a backup first" } else if self.jobs.running(|t| matches!(t, Todo::Update)) { "It is being started" } else { "" };
+                    if controls::button_with(ui, Icon::Controller, &format!("Update Devices to {to}..."), controls::Tone::Danger, off.is_empty(), off).clicked() { (self.own, self.start) = (true, Some(String::new())) }
+                });
+                // With a newer version above, the backup is asked for there already.
+                if o["backup"] != true && here.is_empty() {
+                    states::note(ui, Icon::Warning, "An update needs a whole backup of this project that is not older than an hour.");
+                    safe = self.safe.ui(ui, cx);
+                }
+                controls::hint(ui, "This runs the update with the version the controller already has, as Composer Pro does. The controller then brings every device that is behind up to it.");
+            } else if !behind(&o).is_empty() {
+                controls::hint(ui, &format!("The devices that are behind cannot be brought up from here. {}", text(&o["catch_up"]["why_not"])));
             }
             if let Some(v) = away.first() {
                 let names = away.iter().map(|v| text(&v["version"])).collect::<Vec<_>>().join(", ");
@@ -838,6 +866,7 @@ impl System {
             self.look(cx, false);
         }
         let newest_here = self.offers.as_ref().and_then(|o| o["versions"].as_array()).into_iter().flatten().find(|v| v["here"] == true).map(|v| text(&v["version"]));
+        let lag = self.offers.as_ref().map(behind).unwrap_or_default();
         let mut props = vec![Prop::read("Current version", text(&v["current_version"])).group("Controller")];
         if answered {
             props.push(Prop::read("Update Manager", text(&v["state_text"])).group("Controller"));
@@ -853,8 +882,11 @@ impl System {
                 ui.add_space(4.0);
                 match &newest_here {
                     Some(ver) => states::note(ui, Icon::Download, &format!("An update is available: version {ver}. It keeps the project. Start it from \"New version\" below.")),
-                    None => states::note(ui, Icon::Ok, "This controller runs the newest version Control4 offers."),
+                    None if lag.is_empty() => states::note(ui, Icon::Ok, "This controller runs the newest version Control4 offers."),
+                    None => {}
                 }
+                // The newest version on the controller is not the whole answer while a device still runs an older one.
+                if !lag.is_empty() { states::note(ui, Icon::Warning, &lag) }
             }
         })));
         pane(ui, bottom, |ui| {
@@ -1033,6 +1065,14 @@ mod tests {
         assert!(d(true, "3.4.2", "3.4.3", "checksum error").contains("The controller says: checksum error."));
         assert_eq!(d(true, "3.4.3.1-res", "3.4.3.1", ""), "It has the version it should have.");
         assert_eq!(d(true, "3.4.2", "3.4.3", ""), "It runs 3.4.2 and would get 3.4.3 with the next update.");
+    }
+    #[test]
+    fn the_devices_behind_the_controller_are_one_sentence() {
+        let d = |n: usize| json!({ "behind": (0..n).map(|i| json!({ "id": i, "name": format!("Screen {i}"), "version": "3.2.4.1-res" })).collect::<Vec<_>>() });
+        assert_eq!(behind(&d(0)), "");
+        assert_eq!(behind(&json!({ "versions": [] })), "", "an answer of an older program has no such list");
+        assert_eq!(behind(&d(1)), "1 device is behind the controller: Screen 0 runs 3.2.4.1-res.");
+        assert_eq!(behind(&d(5)), "5 devices are behind the controller: Screen 0 runs 3.2.4.1-res, Screen 1 runs 3.2.4.1-res, Screen 2 runs 3.2.4.1-res and 2 more.");
     }
     #[test]
     fn a_weak_zigbee_device_says_what_helps() {

@@ -19,7 +19,7 @@ members = [
 exclude = ["desktop", "app"]
 
 [workspace.package]
-version = "0.2.45"
+version = "0.2.46"
 edition = "2021"
 license = "LicenseRef-Not-Decided-Yet"
 publish = false

@@ -184,6 +184,53 @@ fn an_os_update_starts_only_with_a_backup_and_the_name_typed() {
     assert_eq!(t.calls("tools", "update_start"), [json!({ "version": "3.4.3.2-res", "typed": "lake house", "confirm": true })]);
     assert!(t.sees("The update has started.") && !t.sees("Update to 3.4.3.2-res?"));
 }
+/// The owner's house, January 1: the controller ran the newest version and one touch screen an older one, and the page only
+/// said that all was well. The controller's own version brings the screen up, behind the same window and the same backup.
+#[test]
+fn a_device_behind_the_controller_is_named_and_brought_up_with_the_controllers_version() {
+    const NOW: &str = "3.4.3.741643-res";
+    let device = |id: i64, name: &str, version: &str| json!({ "id": id, "name": name, "room": "Kitchen", "address": "192.0.2.31", "version": version, "target_version": "", "status": "Idle", "online": true, "problem": "", "kind": "" });
+    let state = move |_: &serde_json::Value| Ok(json!({ "answered": true, "start_here": true, "state": "idle", "state_text": "Idle: no update is running", "offline": 0, "current_version": NOW, "virtual": false, "note": "", "targets": [], "messages": [],
+        "devices": [device(12, "Rack Controller", NOW), device(40, "T4 10\" Tabletop Touch Screen", "3.2.4.615802-res")] }));
+    let offers = |backup: bool, behind: bool, newer: bool| move |_: &serde_json::Value| Ok(json!({ "current_version": NOW, "project": "Lake House", "backup": backup,
+        "versions": if newer { json!([{ "version": "3.4.4.1-res", "here": true, "why_not": "" }]) } else { json!([]) },
+        "behind": if behind { json!([{ "id": 40, "name": "T4 10\" Tabletop Touch Screen", "version": "3.2.4.615802-res" }]) } else { json!([]) },
+        "catch_up": { "version": NOW, "here": behind, "why_not": if behind { "" } else { "Every device already runs 3.4.3.741643-res." } } }));
+    let started = |a: &serde_json::Value| Ok(json!({ "started": true, "note": format!("The update to {} has started.", a["version"].as_str().unwrap_or("")) }));
+    let page = |backup: bool, behind: bool, newer: bool| { let mut t = open(tape().on("tools", "update_state", state).on("tools", "update_versions", offers(backup, behind, newer)).on("tools", "update_start", started)); t.click("Update Manager"); t.click("Look for Updates"); t };
+    let said = "1 device is behind the controller: T4 10\" Tabletop Touch Screen runs 3.2.4.615802-res.";
+    let (button, window) = ("Update Devices to 3.4.3.741643-res...", "Update devices to 3.4.3.741643-res?");
+    // Every device is where the controller is: the page says so, and there is nothing to press.
+    let t = page(true, false, false);
+    assert!(t.sees("This controller runs the newest version Control4 offers.") && !t.sees(said) && !t.sees(button), "{:?}", t.names());
+    // One is behind: it is named, and without a backup nothing starts.
+    let mut t = page(false, true, false);
+    assert!(t.sees(said) && !t.sees("This controller runs the newest version Control4 offers.") && t.sees("Back Up Now"), "{:?}", t.names());
+    t.click(button);
+    assert!(!t.sees(window), "no backup, no update");
+    let mut t = page(true, true, false);
+    assert!(t.sees(said) && !t.sees("Start Update..."), "{:?}", t.names());
+    t.click(button);
+    assert!(t.sees(window) && t.calls("tools", "update_start").is_empty(), "{:?}", t.names());
+    t.fill("Its name", "Lake");
+    t.click("Start the Update");
+    assert!(t.calls("tools", "update_start").is_empty(), "not the name");
+    t.fill("Its name", "lake house");
+    t.click("Start the Update");
+    assert_eq!(t.calls("tools", "update_start"), [json!({ "version": NOW, "typed": "lake house", "confirm": true })]);
+    assert!(t.sees("The update to 3.4.3.741643-res has started.") && !t.sees(window));
+    // With a newer version offered too, each button asks about its own version.
+    let mut t = page(true, true, true);
+    assert!(t.sees(said) && t.sees("An update is available: version 3.4.4.1-res. It keeps the project. Start it from \"New version\" below."), "{:?}", t.names());
+    t.click(button);
+    assert!(t.sees(window));
+    t.click("Cancel");
+    t.click("Start Update...");
+    assert!(t.sees("Update to 3.4.4.1-res?") && !t.sees(window));
+    t.fill("Its name", "Lake House");
+    t.click("Start the Update");
+    assert_eq!(t.calls("tools", "update_start"), [json!({ "version": "3.4.4.1-res", "typed": "Lake House", "confirm": true })]);
+}
 /// One that runs can be called off, after a question.
 #[test]
 fn a_running_os_update_can_be_called_off() {
