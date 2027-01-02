@@ -2,6 +2,13 @@
 
 Ruthless Composer, newest first.
 
+## 0.2.44
+
+- **A failed check for a newer controller OS no longer shows as an error.** When Control4's update service can't be
+  reached (for example a PC that blocks `services.control4.com`), the check used to be logged as an error and raised
+  the error count on screen, over and over. It is now a quiet "couldn't reach Control4 right now"; the Update Manager
+  still says so plainly when you look for updates. Nothing else changes.
+
 ## 0.2.43 — homeowner build
 
 - **Writing programming into a saved project file no longer calls a file with missing steps "verified".**

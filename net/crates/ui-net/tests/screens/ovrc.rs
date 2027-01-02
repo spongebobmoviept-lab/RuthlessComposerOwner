@@ -107,8 +107,9 @@ fn from_the_sign_in_to_a_device() {
     assert_eq!(calls(&mut l, "device").last().unwrap(), &json!({ "id": id(0x103) }));
     assert!(sent(&mut l).is_empty());
     // No secret in the log of the program.
-    let log = format!("{:?}", area::log::log().find(&Default::default(), 5000));
-    for word in [PASSWORD, "wrong-word", CODE] { assert!(!log.contains(word), "\"{word}\" is in the log") }
+    // When one is, the lines that have it are said: "it is in the log" alone does not tell where it came from.
+    let log = area::log::log().find(&Default::default(), 5000);
+    for word in [PASSWORD, "wrong-word", CODE] { let with: Vec<String> = log.iter().map(|e| format!("{e:?}")).filter(|e| e.contains(word)).collect(); assert!(with.is_empty(), "\"{word}\" is in the log: {with:#?}") }
 }
 
 #[test]

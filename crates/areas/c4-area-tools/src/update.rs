@@ -276,8 +276,11 @@ fn both(old: Result<String, String>, new: Result<String, String>, now: &str) -> 
     let new = if allowed(now) { new.ok().filter(|t| newer(t, now).is_some()).map(Ok) } else { Some(new) };
     let mut all = vec![];
     for r in new.into_iter().chain([old]) {
-        let text = r.map_err(|e| AreaError::new(502, "no_list", format!("Control4's list of versions could not be read: {e}")))?;
-        for v in newer(&text, now).ok_or_else(|| AreaError::new(502, "no_list", "Control4's list of versions came in a form this program does not know."))? { if !all.contains(&v) { all.push(v) } }
+        // Reaching Control4's online list is not about the project or the controller: a failure here is `no_reach`,
+        // which the log keeps as a Warn, not an Error. Asking "is there a newer OS?" and getting no answer must never
+        // raise the error count on the screen. The Update Manager still says so in plain words when the owner looks.
+        let text = r.map_err(|e| AreaError::new(503, "no_reach", format!("Control4's list of versions could not be read: {e}")))?;
+        for v in newer(&text, now).ok_or_else(|| AreaError::new(503, "no_reach", "Control4's list of versions came in a form this program does not know."))? { if !all.contains(&v) { all.push(v) } }
     }
     all.sort_by_key(|v| std::cmp::Reverse(number(v)));
     Ok(all)
@@ -442,7 +445,8 @@ mod tests {
         let bad = || Err("TLS error".to_string());
         assert_eq!(both(Ok(all.clone()), bad(), "3.4.2.709892-res").unwrap(), ["3.4.3.741643-res", "3.4.3.727848-res"]);
         assert_eq!(both(Ok(all.clone()), Ok(l(&["4.3.0.1-res"])), "3.4.2.709892-res").unwrap()[0], "4.3.0.1-res");
-        assert_eq!(both(bad(), Ok(all.clone()), "3.4.2.709892-res").unwrap_err().code, "no_list");
+        // Could not reach Control4's list: `no_reach` (a Warn in the log), not a fault that raises the error count.
+        assert_eq!(both(bad(), Ok(all.clone()), "3.4.2.709892-res").unwrap_err().code, "no_reach");
         assert!(both(Ok(all.clone()), bad(), "4.0.0.1-res").is_err(), "on OS 4 it is the one that counts");
         assert!(allowed("3.4.3.741643-res") && !allowed("4.3.0.766029-res") && !allowed("2026.9.16.642-res") && !allowed("x"));
     }

@@ -436,7 +436,10 @@ fn finish(area: &str, op: &str, args: &Value, cause: u64, started: Instant, r: &
         // was deleted a moment ago (the list that is read with it leaves it out).
         Err(e) if quiet && e.code == "bad_request" || again && e.code == "not_found" => Entry::new(Level::Debug, Source::Op, op, &format!("{} {args}", e.message)),
         Err(e) if e.code == STOPPED => Entry::new(Level::Info, Source::Op, op, &format!("{} {args}", e.message)),
-        Err(e) => Entry::new(if matches!(e.code.as_str(), "not_connected" | "offline" | "read_only") || matches!(e.status, 401 | 409) { Level::Warn } else { Level::Error }, Source::Op, op, &format!("{} [{}] {args}", e.message, e.code)),
+        // A failure that is only about reach — nothing is connected, the session is read-only, or an online
+        // service of Control4's could not be reached (`no_reach`) — is a Warn, not an Error: it is no fault in the
+        // project and must not raise the error count. A real fault is an Error.
+        Err(e) => Entry::new(if matches!(e.code.as_str(), "not_connected" | "offline" | "read_only" | "no_reach") || matches!(e.status, 401 | 409) { Level::Warn } else { Level::Error }, Source::Op, op, &format!("{} [{}] {args}", e.message, e.code)),
     };
     (e.area, e.cause, e.took) = (area.into(), cause, Some(started.elapsed().as_millis() as u32));
     log().push(e);
@@ -546,6 +549,9 @@ mod tests {
         // A form that is not filled in yet.
         assert_eq!((level("bad_request", 400, true, false), level("bad_request", 400, false, false)), (Level::Debug, Level::Error));
         assert_eq!(level("internal", 500, true, true), Level::Error);
+        // Only about reach, not a fault: Control4's online version list could not be reached, nothing is
+        // connected. A Warn, so it never raises the error count on the screen. A real fault stays an Error.
+        assert_eq!((level("no_reach", 503, false, false), level("not_connected", 503, false, false)), (Level::Warn, Level::Warn));
     }
     /// In the program itself, with an op that never ends. Nothing is connected.
     #[test]
