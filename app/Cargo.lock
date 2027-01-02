@@ -319,7 +319,7 @@ dependencies = [
 
 [[package]]
 name = "area"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "c4-ctx",
  "chrono",
@@ -853,7 +853,7 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "c4-ai"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "c4-core",
  "c4-ctx",
@@ -866,7 +866,7 @@ dependencies = [
 
 [[package]]
 name = "c4-area-agents"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "c4-area-programming",
  "c4-core",
@@ -881,7 +881,7 @@ dependencies = [
 
 [[package]]
 name = "c4-area-connections"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "c4-core",
  "c4-ctx",
@@ -893,7 +893,7 @@ dependencies = [
 
 [[package]]
 name = "c4-area-docs"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "base64 0.23.1",
  "c4-area-drivers",
@@ -915,7 +915,7 @@ dependencies = [
 
 [[package]]
 name = "c4-area-drivers"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "base64 0.23.1",
  "c4-ai",
@@ -943,7 +943,7 @@ dependencies = [
 
 [[package]]
 name = "c4-area-find"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "c4-area-agents",
  "c4-area-connections",
@@ -962,7 +962,7 @@ dependencies = [
 
 [[package]]
 name = "c4-area-lab"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "c4-area-drivers",
  "c4-area-tools",
@@ -976,7 +976,7 @@ dependencies = [
 
 [[package]]
 name = "c4-area-media"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "c4-area-programming",
  "c4-core",
@@ -989,7 +989,7 @@ dependencies = [
 
 [[package]]
 name = "c4-area-migrate"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "c4-area-connections",
  "c4-area-tools",
@@ -1006,7 +1006,7 @@ dependencies = [
 
 [[package]]
 name = "c4-area-navigator"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "base64 0.23.1",
  "c4-area-net",
@@ -1055,7 +1055,7 @@ dependencies = [
 
 [[package]]
 name = "c4-area-ovrc"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "c4-area-tools",
  "c4-core",
@@ -1074,7 +1074,7 @@ dependencies = [
 
 [[package]]
 name = "c4-area-plan"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "c4-ai",
  "c4-area-agents",
@@ -1103,7 +1103,7 @@ dependencies = [
 
 [[package]]
 name = "c4-area-programming"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "base64 0.23.1",
  "c4-ai",
@@ -1120,7 +1120,7 @@ dependencies = [
 
 [[package]]
 name = "c4-area-system"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "base64 0.23.1",
  "c4-area-agents",
@@ -1140,7 +1140,7 @@ dependencies = [
 
 [[package]]
 name = "c4-area-tools"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "c4-area-agents",
  "c4-area-drivers",
@@ -1185,7 +1185,7 @@ dependencies = [
 
 [[package]]
 name = "c4-ctx"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "c4-core",
  "chrono",
@@ -1200,7 +1200,7 @@ dependencies = [
 
 [[package]]
 name = "c4-letters"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "fontique",
  "harfrust",
@@ -1212,7 +1212,7 @@ dependencies = [
 
 [[package]]
 name = "c4-mcp"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "axum",
  "c4-ai",
@@ -1251,7 +1251,7 @@ dependencies = [
 
 [[package]]
 name = "c4-place"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "c4-ctx",
  "flate2",
@@ -1513,7 +1513,7 @@ dependencies = [
 
 [[package]]
 name = "composer"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "area",
  "c4-ai",
@@ -2383,7 +2383,7 @@ checksum = "64cd1e32ddd350061ae6edb1b082d7c54915b5c672c389143b9a63403a109f24"
 
 [[package]]
 name = "field"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "area",
  "base64 0.22.1",
@@ -3548,7 +3548,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "kit"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "base64 0.22.1",
  "c4-letters",
@@ -5319,7 +5319,7 @@ dependencies = [
 
 [[package]]
 name = "reader"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "c4-area-docs",
  "eframe",
@@ -6893,7 +6893,7 @@ dependencies = [
 
 [[package]]
 name = "ui-actions"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "area",
  "c4-area-agents",
@@ -6912,7 +6912,7 @@ dependencies = [
 
 [[package]]
 name = "ui-agents"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "area",
  "c4-area-agents",
@@ -6929,7 +6929,7 @@ dependencies = [
 
 [[package]]
 name = "ui-connections"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "area",
  "c4-area-connections",
@@ -6943,7 +6943,7 @@ dependencies = [
 
 [[package]]
 name = "ui-docs"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "area",
  "c4-ai",
@@ -6960,7 +6960,7 @@ dependencies = [
 
 [[package]]
 name = "ui-drivers"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "area",
  "c4-area-drivers",
@@ -6974,7 +6974,7 @@ dependencies = [
 
 [[package]]
 name = "ui-media"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "arboard",
  "area",
@@ -7012,7 +7012,7 @@ dependencies = [
 
 [[package]]
 name = "ui-plan"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "area",
  "c4-area-plan",
@@ -7026,7 +7026,7 @@ dependencies = [
 
 [[package]]
 name = "ui-script"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "area",
  "c4-area-agents",
@@ -7041,7 +7041,7 @@ dependencies = [
 
 [[package]]
 name = "ui-shell"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "aho-corasick",
  "area",
@@ -7070,7 +7070,7 @@ dependencies = [
 
 [[package]]
 name = "ui-system"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "area",
  "base64 0.22.1",
@@ -7097,7 +7097,7 @@ dependencies = [
 
 [[package]]
 name = "ui-tools"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "area",
  "c4-area-lab",

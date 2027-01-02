@@ -2,8 +2,16 @@
 
 Ruthless Composer, newest first.
 
-## Next
+## 0.2.45
 
+- **What cannot be reached right now is a warning, and is not asked again and again.** 0.2.44 did this for the check
+  for a newer controller OS. Now one rule covers everything that needs something outside the house: Control4's version
+  list and account service, OvrC, the driver database and the makers' guides, the internet speed test and the network
+  tools on their way to a device. Such a failure never raises the error count. An answer that came but is wrong, a
+  refused sign-in and a fault in the program stay errors.
+- **A question that just failed for reach is not asked again by itself for 10 minutes.** Before, it was asked again
+  after every change in the house. A click on Refresh, Look Again or Try again still asks at once.
+- **Control4's list of versions is kept for an hour.** "Look for Updates" asks anew.
 - **Make a toggle scene right from the scene.** In Advanced Lighting, a scene's **Toggle Scene** setting offers
   "Create toggle scene (same lights, all off)" when it has none yet. The main edition has this since 0.2.42.
 
