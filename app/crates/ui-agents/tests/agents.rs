@@ -179,6 +179,18 @@ fn a_second_press_does_nothing_runs_a_scene_or_turns_the_lights_off() {
     assert_eq!(last(&mut t, "scene_run"), json!({ "scene_id": 1, "action": "deactivate" }));
 }
 #[test]
+fn the_toggle_picker_can_make_a_toggle_scene_on_the_spot() {
+    // A scene with no toggle scene: the Toggle Scene picker offers making one (same lights, all off),
+    // not only pointing at a scene that already exists.
+    let mut t = open("Advanced Lighting");
+    t.click("Movie Night");
+    t.click("Scene settings");
+    t.click("Toggle Scene");
+    assert!(t.sees("Create toggle scene (same lights, all off)"));
+    t.click("Create toggle scene (same lights, all off)");
+    assert_eq!(last(&mut t, "scene_toggle_create"), json!({ "scene_id": 4 }));
+}
+#[test]
 fn other_scenes_get_the_same_button_colors() {
     let mut t = open("Advanced Lighting");
     t.click("Dinner");
