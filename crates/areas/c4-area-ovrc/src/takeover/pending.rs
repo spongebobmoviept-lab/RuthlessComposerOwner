@@ -50,11 +50,22 @@ impl Waiting {
     }
 }
 
+/// What an answer is, without anything that stands in it.
+fn kind(v: &Value) -> &'static str { match v { Value::Null => "nothing", Value::Bool(_) => "yes or no", Value::Number(_) => "a number", Value::String(_) => "a text", Value::Array(_) => "a list", Value::Object(_) => "fields" } }
+
 const NOT_THERE: &str = "This customer is not waiting any more. Nothing was sent.";
 
 impl Desk {
     async fn waiting(&self) -> AreaResult<Vec<Waiting>> {
-        let v = self.ask(Call::Pending, Tries::Patient).await.map_err(|t| self.read_refused(t))?;
+        // An answer that is new to the program says how it looked: the names in it, never what stands in them.
+        let v = self.ask(Call::Pending, Tries::Patient).await.map_err(|t| {
+            let looked = json!({ "http": t.http, "code": t.code, "answer": t.raw.0.as_deref().map(super::top_names) });
+            let e = self.read_refused(t);
+            if e.code == "strange_answer" { e.with_detail(looked) } else { e }
+        })?;
+        // Nobody waits: OvrC then says "Success" (its code 51) with no list at all, not with an empty one (seen 2027-01-01).
+        let list = v.get("items").is_some() || v.get("data").is_some() || v.is_array();
+        if v.is_null() || !list && v.as_object().is_some_and(|o| o.keys().all(|k| k == "message")) { return Ok(vec![]) }
         let one = |v: &Value| Waiting {
             who: text(v, "externalId"),
             first: text(v, "firstName").unwrap_or_default(),
@@ -63,7 +74,7 @@ impl Desk {
             phone: text(v, "phone"),
             email: text(v, "email"),
         };
-        Ok(rows(&v, &["items", "data"])?.iter().map(one).collect())
+        Ok(rows(&v, &["items", "data"]).map_err(|e| e.with_detail(json!({ "answer": super::top_names(&v), "kind": kind(&v), "message": crate::wire::field_names(&v["message"]), "code": v["message"]["code"].as_i64() })))?.iter().map(one).collect())
     }
 
     pub(super) async fn pending(&self) -> AreaResult {

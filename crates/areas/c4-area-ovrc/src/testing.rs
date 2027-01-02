@@ -1090,6 +1090,8 @@ fn takeover(w: &mut World, method: &str, path: &str, query: &dyn Fn(&str) -> Str
             count(w);
             ok(json!({}))
         }
+        // As OvrC does (seen 2027-01-01): with nobody waiting it says "Success" and sends no list, not an empty one.
+        ("GET", ["v1", "pending-customers"]) if w.waiting.is_empty() => Answer::Json(200, json!({ "message": { "code": 51, "title": "Success", "description": "" } })),
         ("GET", ["v1", "pending-customers"]) => ok(json!({ "items": w.waiting })),
         ("POST", ["v1", "pending-customers"]) => {
             let Some(i) = w.waiting.iter().position(|x| x["externalId"] == body["externalId"]) else { return Answer::Json(404, message(404, "")) };
