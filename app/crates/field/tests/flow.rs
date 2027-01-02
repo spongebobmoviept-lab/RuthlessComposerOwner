@@ -463,6 +463,20 @@ fn a_page_that_cannot_be_reached_is_no_trouble_unless_somebody_asked() {
     assert_eq!((s.status()["trouble"].as_str(), all_news(&s).len()), (Some(""), 0));
     assert!(s.call("update_check", json!({})).unwrap_err().message.contains("cannot be reached"));
 }
+/// Nothing listens where GitHub should be: a port of this computer that is closed again. Looking by itself is no
+/// message to anybody. When somebody asks it is said, as the quiet kind: a warning in the log, no fault.
+#[test]
+fn a_github_that_is_not_there_is_no_fault() {
+    let d = dir();
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let s = service(&d, &format!("http://127.0.0.1:{port}"), &Chain::default());
+    s.open_to_all("maker/open");
+    s.tick();
+    assert_eq!((s.status()["trouble"].as_str(), all_news(&s).len()), (Some(""), 0));
+    let e = s.call("update_check", json!({})).unwrap_err();
+    assert_eq!((e.status, e.code.as_str(), e.only_reach()), (503, "offline", true), "{e:?}");
+    assert!(s.status()["update"]["check_failed"]["why"].as_str().is_some_and(|w| w.contains("could not be reached")), "{}", s.status());
+}
 #[test]
 fn a_problem_goes_to_the_public_page_only_by_hand_and_without_names() {
     let (d, f) = (dir(), Fake::new());

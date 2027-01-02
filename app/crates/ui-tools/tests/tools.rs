@@ -1045,6 +1045,7 @@ fn the_backup_before_an_update_is_made_in_place() {
     t.click("Back Up Now");
     t.settle();
     assert!(t.calls("tools", "update_versions").len() > asked, "looked again by itself");
+    assert!(t.calls("tools", "update_versions").last().unwrap()["fresh"].is_null(), "and that is no reason to ask Control4 once more");
     t.click("Start Update...");
     assert!(t.sees("Update to 3.4.3.2-res?"), "{:?}", t.names());
 }
@@ -1057,6 +1058,9 @@ fn an_update_list_that_cannot_be_read_says_why_in_plain_words() {
     assert!(t.names().iter().any(|n| n.contains("The secure connection could not be made")) && !t.names().iter().any(|n| n.contains("certificate verify failed")), "{:?}", t.names());
     t.click("Details");
     assert!(t.names().iter().any(|n| n.contains("certificate verify failed")) && t.sees("Look Again"));
+    // What the page looks up by itself when it opens takes what Control4 said in the last hour. The two buttons ask now.
+    t.click("Look Again");
+    assert_eq!(t.calls("tools", "update_versions").iter().map(|a| a["fresh"] == true).collect::<Vec<_>>(), [false, true, true]);
 }
 /// the owner: a double click on a device in the Update Manager led to System Information. It is about the update now.
 #[test]

@@ -158,7 +158,7 @@ impl Guest {
         let r = t.call_tool(name, a.clone()).await;
         let _ = seq;
         // What the window keeps of the project may be old now, whatever came of it.
-        if changes && !a["dry_run"].as_bool().unwrap_or(false) { self.ops.refresh("") }
+        if changes && !a["dry_run"].as_bool().unwrap_or(false) { self.ops.changed("") }
         // The list of this window is the one there is: what the tool noted goes there.
         let made = self.ops.session().map(|c| c.undo().hand_over()).unwrap_or_default();
         let mut d = self.desk.get();
