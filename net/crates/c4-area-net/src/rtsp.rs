@@ -287,7 +287,7 @@ pub async fn test(url: &str, login: Option<&Login>, watch: Duration) -> AreaResu
     let r = steps(&mut t, login, watch).await;
     if let Err(e) = r {
         t.verdict = match (t.reached, e.code.as_str()) {
-            ("connect", "refused") => format!("{host} is there, but its video service is off or on another port."),
+            ("connect", "nothing_listens") => format!("{host} is there, but its video service is off or on another port."),
             ("connect", _) => format!("{host} cannot be reached on port {port}. Check its power, its cable and its address."),
             (_, "sign_in_needed" | "sign_in_refused") => e.message,
             ("answer" | "sign_in", _) => format!("The camera answers, but the video address is not right. {}", e.message),

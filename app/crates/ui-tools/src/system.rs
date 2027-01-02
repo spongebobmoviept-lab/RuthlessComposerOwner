@@ -255,14 +255,15 @@ impl System {
         if go { self.jobs.start(Todo::Update, cx.run("tools", "update_start", json!({ "version": self.version, "typed": typed.trim(), "confirm": true }))) }
         if go || stop || !open { self.start = None }
     }
-    fn look(&mut self, cx: &Cx) { self.no_list = None; self.jobs.start(Todo::Offers, cx.run("tools", "update_versions", json!({}))) }
+    /// `fresh`: a button was pressed, so Control4 is asked now. By itself, what it said in the last hour is good.
+    fn look(&mut self, cx: &Cx, fresh: bool) { self.no_list = None; self.jobs.start(Todo::Offers, cx.run("tools", "update_versions", if fresh { json!({ "fresh": true }) } else { json!({}) })) }
     /// What Control4 offers, and the way to start it. What has to be done first is done right here.
     fn offered(&mut self, ui: &mut Ui, cx: &mut Cx) {
         if let Some(e) = &self.no_list {
             oops::note(ui, "Control4 could not be asked which versions there are.", e);
             let (mut again, mut reach) = (false, false);
             controls::padded(ui, |ui| ui.horizontal(|ui| { again = controls::button(ui, Icon::Refresh, "Look Again").clicked(); reach = controls::button(ui, Icon::Wifi, "Check the Way to Control4").on_hover_text("Opens Service Reachability").clicked(); }));
-            if again { self.look(cx) }
+            if again { self.look(cx, true) }
             if reach { cx.publish(Msg::Run("tools.reach".into())) }
             return;
         }
@@ -300,7 +301,7 @@ impl System {
             }
         });
         // The backup is there: what stood in the way is read again without another click.
-        if safe { self.look(cx) }
+        if safe { self.look(cx, false) }
     }
     /// A double click on a device in the Update Manager: what its update is about, not another page.
     fn about_device(&mut self, ctx: &egui::Context, cx: &mut Cx) {
@@ -819,7 +820,7 @@ impl System {
                 if controls::button_with(ui, Icon::Stop, "Call Off...", controls::Tone::Normal, off.is_empty(), off).clicked() { self.ask = Some(Ask::danger("Call off the update?", "What is being installed now is finished. What waits is not installed, so devices may be left on different versions.", "Call Off", Todo::CallOff)) }
             } else {
                 let off = if busy { "Asking Control4" } else if !state.0 { "This controller has no Update Manager that answers" } else { "" };
-                if controls::button_with(ui, Icon::Search, if busy { "Looking..." } else { "Look for Updates" }, controls::Tone::Primary, off.is_empty(), off).on_hover_text("Asks Control4 which versions there are. Nothing is installed by this.").clicked() { self.look(cx) }
+                if controls::button_with(ui, Icon::Search, if busy { "Looking..." } else { "Look for Updates" }, controls::Tone::Primary, off.is_empty(), off).on_hover_text("Asks Control4 which versions there are. Nothing is installed by this.").clicked() { self.look(cx, true) }
             }
             if controls::icon_button(ui, Icon::Refresh, "Refresh").clicked() { cx.ops.refresh("tools/update_state") }
         });
@@ -834,7 +835,7 @@ impl System {
         // Ask Control4 what there is as soon as the controller answers, so an update that is waiting shows on its own, without having to find the button first.
         if answered && !state.1 && self.offers.is_none() && self.no_list.is_none() && !self.jobs.running(|t| matches!(t, Todo::Offers)) && !self.looked_update {
             self.looked_update = true;
-            self.look(cx);
+            self.look(cx, false);
         }
         let newest_here = self.offers.as_ref().and_then(|o| o["versions"].as_array()).into_iter().flatten().find(|v| v["here"] == true).map(|v| text(&v["version"]));
         let mut props = vec![Prop::read("Current version", text(&v["current_version"])).group("Controller")];

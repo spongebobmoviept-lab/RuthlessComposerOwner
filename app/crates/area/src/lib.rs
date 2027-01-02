@@ -159,6 +159,8 @@ pub struct Cx<'a> {
     pub undo: &'a mut Undo,
     pub outbox: &'a mut Vec<Msg>,
 }
+/// How bad the log takes an error that is shown to the person.
+fn shown_as(e: &AreaError) -> log::Level { if e.only_reach() { log::Level::Warn } else { log::Level::Error } }
 impl Cx<'_> {
     /// What the controller says, as JSON. See [`Ops::read`].
     pub fn read(&self, area: &str, op: &str, args: Value) -> Loaded<Value> { self.ops.read(area, op, args) }
@@ -166,8 +168,9 @@ impl Cx<'_> {
     pub fn run(&self, area: &str, op: &str, args: Value) -> Job { self.ops.run(area, op, args) }
     pub fn publish(&mut self, m: Msg) { self.outbox.push(m); self.ctx.request_repaint() }
     pub fn ok(&self, text: impl Into<String>) { toast::ok(self.ctx, text) }
-    /// Show an error to the user, in the words the op gave it, and log it.
-    pub fn error(&self, e: &AreaError) { log::log().push(log::Entry::new(log::Level::Error, log::Source::Ui, "shown", &e.message)); toast::error(self.ctx, e.message.clone()) }
+    /// Show an error to the user, in the words the op gave it, and log it. What only could not be reached is shown the
+    /// same way, and is a warning in the log: it does not raise the error count.
+    pub fn error(&self, e: &AreaError) { log::log().push(log::Entry::new(shown_as(e), log::Source::Ui, "shown", &e.message)); toast::error(self.ctx, e.message.clone()) }
     /// Remember how to take a change back. Call it when the change is confirmed, not before.
     pub fn did(&mut self, title: impl Into<String>, back: Call, again: Call) { self.undo.push(Step { title: title.into(), back: vec![back], again: vec![again] }) }
 }

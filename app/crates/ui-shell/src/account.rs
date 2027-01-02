@@ -17,6 +17,8 @@ use c4_core::cloud::{self, Cloud, CloudError, TokenStore, service_port};
 pub struct Link { pub id: String }
 
 pub fn plain(e: CloudError) -> AreaError {
+    // Not reaching the account service is no fault: it has the code for that, and the log keeps it as a warning.
+    let away = matches!(e, CloudError::Core(c4_core::Error::Io(_) | c4_core::Error::Tls(_) | c4_core::Error::Timeout { .. } | c4_core::Error::Closed(_)));
     let text = match &e {
         CloudError::NotSignedIn => "Sign in to the account first. A sign-in lasts a day.".to_string(),
         CloudError::SignInRefused => "The account name or password was not accepted.".into(),
@@ -28,7 +30,7 @@ pub fn plain(e: CloudError) -> AreaError {
         CloudError::BadReply(m) => format!("The account service gave an answer this program does not know: {m}."),
         CloudError::Core(e) => { let t = e.to_string(); log().push(Entry::new(Level::Warn, Source::App, "account", &format!("could not be reached: {t}"))); unreached(&t).into() }
     };
-    AreaError::new(502, "account", text)
+    if away { AreaError::no_reach(text) } else { AreaError::new(502, "account", text) }
 }
 /// No answer from the account service, in words that say what to do. What the computer said stands in the log.
 fn unreached(e: &str) -> &'static str {
@@ -154,13 +156,14 @@ pub async fn certificate(desk: &Shared, ctx: &Ctx, user: &str, keep: bool, kept:
     Ok(json!({ "until": facts.until, "sign_in": why }))
 }
 fn no_certificate(e: Refusal) -> AreaError {
+    let away = matches!(e, Refusal::Other(c4_core::Error::Io(_) | c4_core::Error::Tls(_) | c4_core::Error::Timeout { .. } | c4_core::Error::Closed(_)));
     let text = match e {
         Refusal::NoLicenseFree => "All Composer Pro licenses of this dealer account are in use. Free one in the dealer account at Control4, then press the button again.".to_string(),
         Refusal::Said(t) => format!("Control4 gave no certificate. It said: {}{}", t.trim(), if t.trim().ends_with('.') { "" } else { "." }),
         Refusal::Other(c4_core::Error::Invalid(t)) => format!("No certificate came back: {t}."),
         Refusal::Other(e) => { let t = e.to_string(); log().push(Entry::new(Level::Warn, Source::App, "certificate", &format!("could not be asked for: {t}"))); unreached(&t).into() }
     };
-    AreaError::new(502, "certificate", text)
+    if away { AreaError::no_reach(text) } else { AreaError::new(502, "certificate", text) }
 }
 pub async fn sign_out(desk: &Shared, ctx: &Ctx) -> AreaResult {
     ctx.account().adopt(None, false);
@@ -255,6 +258,11 @@ mod tests {
         for (e, w) in [("network error: failed to lookup address information: Temporary failure in name resolution", "no internet"), ("network unreachable", "no internet"), ("connect timed out", "in time"), ("TLS handshake failed", "date and time"), ("connection reset by peer", "try again")] { assert!(unreached(e).contains(w), "{e}: {}", unreached(e)) }
         let said = plain(CloudError::Core(c4_core::Error::Io(std::io::Error::other("failed to lookup address information")))).message;
         assert_eq!(said, "This computer has no internet. Check its connection, then try again.");
+        // Nothing listens where the account service should be: a port of this computer that is closed again. The
+        // quiet kind, for the sign-in and for the certificate. An answer that came and is wrong is a fault.
+        let dead = || { let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port(); c4_core::Error::Io(std::net::TcpStream::connect(("127.0.0.1", port)).unwrap_err()) };
+        for e in [plain(CloudError::Core(dead())), no_certificate(Refusal::Other(dead()))] { assert_eq!((e.status, e.code.as_str(), e.only_reach()), (503, "no_reach", true), "{e:?}") }
+        for e in [plain(CloudError::BadReply("no token".into())), plain(CloudError::SignInRefused), no_certificate(Refusal::Said("no".into())), no_certificate(Refusal::Other(c4_core::Error::Invalid("no result".into())))] { assert!(!e.only_reach() && e.status == 502, "{e:?}") }
         let said = not_renewed(CloudError::Core(c4_core::Error::Io(std::io::Error::other("failed to lookup address information"))));
         assert_eq!(said, "The sign-in from before has run out and could not be renewed by itself. This computer has no internet. Check its connection, then try again.");
     }

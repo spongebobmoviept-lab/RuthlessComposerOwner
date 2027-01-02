@@ -47,7 +47,8 @@ An online service being unreachable is not a fault in the project: when Control4
 internet cannot be reached, the program must stay calm and keep working, and must **not** raise the error count on the
 screen. Every reader of such a service has a test that runs it against a dead address and checks the result is a quiet
 "couldn't reach it right now", logged as a warning, not an error. Mike, 2027-01-01: silent error spam from a blocked
-update check is not acceptable.
+update check is not acceptable. The codes that count as "couldn't reach it" stand in one place, `AreaError::only_reach`
+(`crates/c4-ctx/src/error.rs`): both logs go by it, and a page does not ask such a service again by itself for ten minutes.
 
 Open every download before it is published and look which version is inside: a file name proves nothing.
 

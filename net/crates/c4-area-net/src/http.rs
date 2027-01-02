@@ -261,11 +261,13 @@ fn ms(from: Instant) -> f32 {
 pub fn slow(host: &str) -> AreaError {
     AreaError::new(504, "no_answer", format!("{host} did not answer in time."))
 }
-/// A network error in words.
+/// A network error in words. That a device or the internet is not there right now is no fault in the project: these
+/// codes are of the quiet kind (`AreaError::only_reach`), a warning in the log. "refused" is not used for a closed
+/// port: it also stands for a device that answered and said no, which is a finding.
 pub fn broken(host: &str, e: &std::io::Error) -> AreaError {
     use std::io::ErrorKind as K;
     let (code, text) = match e.kind() {
-        K::ConnectionRefused => ("refused", format!("{host} is there, but nothing listens on that port.")),
+        K::ConnectionRefused => ("nothing_listens", format!("{host} is there, but nothing listens on that port.")),
         K::TimedOut => ("no_answer", format!("{host} did not answer in time.")),
         K::HostUnreachable | K::NetworkUnreachable => ("unreachable", format!("{host} cannot be reached from this computer.")),
         K::ConnectionReset | K::ConnectionAborted | K::BrokenPipe | K::UnexpectedEof => ("closed", format!("{host} closed the connection.")),
@@ -565,6 +567,27 @@ mod tests {
         assert!(Url::parse("ftp://x").is_err() && Url::parse("http://a b/").is_err());
     }
 
+    /// A camera, a router or a server that is not there: a port of this computer that is closed, and one that hangs
+    /// up. The quiet kind, as a camera is asked for a picture. What answers with something else is a finding.
+    #[tokio::test]
+    async fn what_is_not_there_is_no_fault() {
+        let picture = |port: u16| async move { Request::get(Url::parse(&format!("http://127.0.0.1:{port}/snapshot.jpg")).unwrap()).most(12 << 20).limit(Duration::from_secs(10)).follow(1).send().await.unwrap_err() };
+        let gone = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let e = picture(gone).await;
+        assert_eq!((e.status, e.code.as_str(), e.only_reach()), (502, "nothing_listens", true), "{e:?}");
+        let serve = |says: &'static [u8]| async move {
+            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = l.local_addr().unwrap().port();
+            tokio::spawn(async move { while let Ok((mut s, _)) = l.accept().await { if !says.is_empty() { let mut q = [0u8; 2048]; let _ = tokio::io::AsyncReadExt::read(&mut s, &mut q).await; let _ = tokio::io::AsyncWriteExt::write_all(&mut s, says).await; } } });
+            port
+        };
+        let e = picture(serve(b"").await).await;
+        assert_eq!((e.code.as_str(), e.only_reach()), ("closed", true), "{e:?}");
+        assert!(slow("10.77.0.3").only_reach() && broken("10.77.0.3", &std::io::ErrorKind::HostUnreachable.into()).only_reach() && broken("10.77.0.3", &std::io::ErrorKind::TimedOut.into()).only_reach());
+        let e = picture(serve(b"220 this is no web page\r\n").await).await;
+        assert_eq!((e.code.as_str(), e.only_reach()), ("not_http", false), "{e:?}");
+        assert!(!broken("10.77.0.3", &std::io::ErrorKind::PermissionDenied.into()).only_reach());
+    }
     #[test]
     fn unchunks() {
         assert_eq!(unchunk(b"4\r\nWiki\r\n5;x=1\r\npedia\r\n0\r\n\r\n"), (b"Wikipedia".to_vec(), true));

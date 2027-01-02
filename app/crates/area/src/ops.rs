@@ -42,6 +42,9 @@ struct Slot {
     used: Instant,
     /// When the value came.
     at: Option<Instant>,
+    /// The last read failed only for reach (`AreaError::only_reach`), or it is one of [`FAR`] and failed, then: it is not
+    /// asked again by itself for a while.
+    away: Option<Instant>,
     /// Ends the read that runs.
     halt: Option<Halt>,
     /// How soon the read that runs is needed: while nobody looks at it, what is on screen goes before it.
@@ -91,6 +94,10 @@ const TIMEOUT: Duration = Duration::from_secs(120);
 const HOLD: Duration = Duration::from_secs(45);
 /// The changes of one op that take many calls, each with events of its own.
 const LONG: &[(&str, &str)] = &[("system", "remove"), ("system", "put_back"), ("system", "add_device"), ("system", "add_location")];
+/// Reads whose answer is that of a service on the internet. When one fails, whatever the reason (also an answer that
+/// came and is wrong, which is an error in the log), it is not asked again by itself for a while: nothing that changes in
+/// the house changes that answer, and the same error after every change fills the log.
+const FAR: &[(&str, &str)] = &[("tools", "update_versions")];
 /// Director events after which what was read may be wrong. The ones that come all the time
 /// (`OnVariableChanged`, `OnDeviceDataChanged`, `OnItemDataChanged`, `OnAlive`) are not here:
 /// an area that shows such values asks for the event itself.
@@ -170,7 +177,7 @@ impl Ops {
             Some(s) => { s.used = now; s.who.hurry(Urgency::Looking); s.stale && !s.busy && !(holds && s.value.is_some()) && (now - s.started > Duration::from_millis(250) || matches!(self.0.backend, Backend::Tape(_))) }
             None => {
                 if slots.len() > 600 && let Some(old) = slots.iter().filter(|(_, s)| !s.busy).min_by_key(|(_, s)| s.used).map(|(k, _)| k.clone()) { slots.remove(&old); }
-                slots.insert(key.clone(), Slot { area: area.into(), value: None, error: None, busy: false, stale: false, started: now, used: now, at: None, halt: None, who: Reader::new(Urgency::Looking) });
+                slots.insert(key.clone(), Slot { area: area.into(), value: None, error: None, busy: false, stale: false, started: now, used: now, at: None, away: None, halt: None, who: Reader::new(Urgency::Looking) });
                 true
             }
         };
@@ -183,17 +190,17 @@ impl Ops {
             s.who = Reader::new(Urgency::Looking);
             let who = s.who.clone();
             drop(slots);
-            let (me, k) = (self.clone(), key.clone());
+            let (me, k, far) = (self.clone(), key.clone(), FAR.contains(&(area, op)));
             self.go(area, op, args, again, halt, who, move |r| {
                 let r = r.and_then(|v| decode::<T>(v));
                 let mut slots = me.0.slots.lock().unwrap();
                 if let Some(s) = slots.get_mut(&k) {
                     (s.busy, s.halt) = (false, None);
                     match r {
-                        Ok(v) => { s.value = Some(v); s.at = Some(Instant::now()); s.error = None }
+                        Ok(v) => { s.value = Some(v); s.at = Some(Instant::now()); (s.error, s.away) = (None, None) }
                         // Nobody looks at it any more. Whoever does later gets it read then.
                         Err(e) if e.code == STOPPED => s.stale = true,
-                        Err(e) => s.error = Some(e),
+                        Err(e) => { s.away = (e.only_reach() || far && e.status >= 500).then(Instant::now); s.error = Some(e) }
                     }
                 }
             });
@@ -212,9 +219,23 @@ impl Ops {
     }
     /// Whether this program has the ops of an area. A recording has them all.
     pub fn has(&self, area: &str) -> bool { match &self.0.backend { Backend::Live(l) => l.sets.iter().any(|s| s.key == area), Backend::Tape(_) => true } }
-    /// Read again everything of an area, or of one op (`"system/item"`), or everything (`""`).
-    pub fn refresh(&self, what: &str) {
-        for ((name, _), s) in self.0.slots.lock().unwrap().iter_mut() { if what.is_empty() || s.area == what || name.starts_with(what) { s.stale = true } }
+    /// Read again everything of an area, or of one op (`"system/item"`), or everything (`""`). For when somebody asks for
+    /// it (Refresh, Try again) or a page knows that this very thing is old: it is read at once.
+    pub fn refresh(&self, what: &str) { self.old(what, true) }
+    /// Something in the house changed, or may have: everything on screen is read again. Not what could not be reached
+    /// a moment ago (an online service, OvrC, a camera): a light that was switched does not bring the internet back, and
+    /// seen live this asked Control4 for its versions twice a minute, all day. That is asked again by itself after
+    /// [`AreaError::ASK_AGAIN`], at once by a click, and at once after a change in its own area `by` (a sign-in).
+    pub fn changed(&self, by: &str) {
+        for s in self.0.slots.lock().unwrap().values_mut().filter(|s| !by.is_empty() && s.area == by) { s.away = None }
+        self.old("", false)
+    }
+    fn old(&self, what: &str, asked: bool) {
+        for ((name, _), s) in self.0.slots.lock().unwrap().iter_mut() {
+            if !(what.is_empty() || s.area == what || name.starts_with(what)) { continue }
+            if asked { s.away = None }
+            if s.away.is_none_or(|t| t.elapsed() >= AreaError::ASK_AGAIN) { s.stale = true }
+        }
         self.wake();
     }
     /// Once in every frame, before anything is drawn. A read that the last frame did not ask for belongs to a page that was
@@ -280,7 +301,7 @@ impl Ops {
                 if let Some(c) = me.session() { c.wrote(&by); if worked { c.changes().op(&by, &name, &sent, who) } }
                 // A press on the remote: the controller's own events tell what it changed, and a fast finger does not wait
                 // behind everything on screen being read again. Without an answer nobody knows, so then it is read.
-                if !(sure && by == "navigator" && name == "key") { me.refresh("") }
+                if !(sure && by == "navigator" && name == "key") { me.changed(&by) }
             }
             drop(hold);
         });
@@ -382,17 +403,17 @@ impl Ops {
                             let s = m.data["state"].as_str().unwrap_or("").to_string();
                             if s != was { log().push(Entry::new(Level::Info, Source::App, "session", &format!("{s}{}", m.data["error"].as_str().map(|e| format!(": {e}")).unwrap_or_default()))); }
                             // A new session: everything may be different.
-                            if s == "connected" && was != s { self.refresh("") }
+                            if s == "connected" && was != s { self.changed("") }
                             was = s;
                         }
                         // A driver was slow to start and says only now what its device can do.
                         "area" if m.name == "programming.declared" => for what in ["programming/events", "programming/actions", "programming/suggest"] { self.refresh(what) },
                         _ => {}
                     }
-                    if m.kind == "event" && CHANGES.iter().any(|c| m.name.starts_with(c)) { self.refresh("") }
+                    if m.kind == "event" && CHANGES.iter().any(|c| m.name.starts_with(c)) { self.changed("") }
                     self.put(LiveEvent { kind: m.kind, name: m.name.clone(), data: m.data.clone() });
                 }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => { log().push(Entry::new(Level::Warn, Source::App, "events", &format!("{n} events were missed; reading again"))); self.refresh("") }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => { log().push(Entry::new(Level::Warn, Source::App, "events", &format!("{n} events were missed; reading again"))); self.changed("") }
                 Err(_) => return,
             }
         }
@@ -436,10 +457,10 @@ fn finish(area: &str, op: &str, args: &Value, cause: u64, started: Instant, r: &
         // was deleted a moment ago (the list that is read with it leaves it out).
         Err(e) if quiet && e.code == "bad_request" || again && e.code == "not_found" => Entry::new(Level::Debug, Source::Op, op, &format!("{} {args}", e.message)),
         Err(e) if e.code == STOPPED => Entry::new(Level::Info, Source::Op, op, &format!("{} {args}", e.message)),
-        // A failure that is only about reach — nothing is connected, the session is read-only, or an online
-        // service of Control4's could not be reached (`no_reach`) — is a Warn, not an Error: it is no fault in the
-        // project and must not raise the error count. A real fault is an Error.
-        Err(e) => Entry::new(if matches!(e.code.as_str(), "not_connected" | "offline" | "read_only" | "no_reach") || matches!(e.status, 401 | 409) { Level::Warn } else { Level::Error }, Source::Op, op, &format!("{} [{}] {args}", e.message, e.code)),
+        // A failure that is only about reach — nothing is connected, the session is read-only, or something outside
+        // (an online service, OvrC, a camera) could not be reached right now, see `AreaError::only_reach` — is a Warn,
+        // not an Error: it is no fault in the project and must not raise the error count. A real fault is an Error.
+        Err(e) => Entry::new(if matches!(e.code.as_str(), "not_connected" | "read_only") || e.only_reach() || matches!(e.status, 401 | 409) { Level::Warn } else { Level::Error }, Source::Op, op, &format!("{} [{}] {args}", e.message, e.code)),
     };
     (e.area, e.cause, e.took) = (area.into(), cause, Some(started.elapsed().as_millis() as u32));
     log().push(e);
@@ -531,7 +552,7 @@ impl Ops {
         n
     }
     /// As if everything on screen had been read this much earlier.
-    pub fn grow_old(&self, by: Duration) { for s in self.0.slots.lock().unwrap().values_mut() { s.at = s.at.and_then(|t| t.checked_sub(by)); } }
+    pub fn grow_old(&self, by: Duration) { for s in self.0.slots.lock().unwrap().values_mut() { s.at = s.at.and_then(|t| t.checked_sub(by)); s.away = s.away.and_then(|t| t.checked_sub(by)); } }
 }
 
 #[cfg(test)]
@@ -552,6 +573,70 @@ mod tests {
         // Only about reach, not a fault: Control4's online version list could not be reached, nothing is
         // connected. A Warn, so it never raises the error count on the screen. A real fault stays an Error.
         assert_eq!((level("no_reach", 503, false, false), level("not_connected", 503, false, false)), (Level::Warn, Level::Warn));
+        // The same for the others that are read from outside: OvrC, the driver database, a camera, the internet.
+        for code in ["no_answer", "cannot_reach", "offline", "no_internet", "nothing_listens", "unreachable", "closed", "device_unreachable"] { assert_eq!(level(code, 502, false, false), Level::Warn, "{code}") }
+        // An answer that came but is wrong, and a sign-in that is needed first (its own status says so).
+        assert_eq!((level("strange_answer", 502, false, false), level("no_list", 502, false, false), level("not_signed_in", 401, false, false)), (Level::Error, Level::Error, Level::Warn));
+        // The message that is shown for a click goes into the log by the same rule.
+        assert_eq!((crate::shown_as(&AreaError::new(504, "no_answer", "No answer from OvrC.")), crate::shown_as(&AreaError::new(502, "strange_answer", "?"))), (Level::Warn, Level::Error));
+    }
+    /// The owner, 2027-01-01: a blocked update check filled the log, twice a minute. What could not be reached is not
+    /// asked again because something in the house changed, only after ten minutes, by a click, or after a change in its
+    /// own area. Everything else is read again after every change, as before.
+    #[test]
+    fn what_could_not_be_reached_is_not_asked_again_by_itself() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        const fn op(name: &'static str, write: bool) -> OpInfo { OpInfo { name, summary: "Counts how often it was asked.", args: "", write, destroys: "", person: false, local: false, example: "", quiet: false } }
+        static FAR: AtomicUsize = AtomicUsize::new(0);
+        static ODD: AtomicUsize = AtomicUsize::new(0);
+        static NEAR: AtomicUsize = AtomicUsize::new(0);
+        static LIST: AtomicUsize = AtomicUsize::new(0);
+        let ctx = Ctx::new(crate::CtxConfig { target: None, default_identity: None, auto_connect: false, reconnect: false, data_dir: std::env::temp_dir().join("composer-area-test"), ..Default::default() });
+        // The check for a newer OS itself, with an answer of Control4 that nobody can read: an error, and still not asked
+        // for again after every change.
+        const LIST_OPS: &[OpInfo] = &[op("update_versions", false)];
+        let list = OpSet { key: "tools", ops: LIST_OPS, dispatch: |_, _, _| Box::pin(async { LIST.fetch_add(1, SeqCst); Err(AreaError::new(502, "no_list", "Control4's list of versions came in a form this program does not know.")) }) };
+        const FAR_OPS: &[OpInfo] = &[op("versions", false), op("wrong", false), op("sign_in", true)];
+        const NEAR_OPS: &[OpInfo] = &[op("tree", false), op("rename", true)];
+        let far = OpSet { key: "far", ops: FAR_OPS, dispatch: |op, _, _| Box::pin(async move { match op.as_str() {
+            "versions" => { FAR.fetch_add(1, SeqCst); Err(AreaError::no_reach("The list of versions could not be read: Connection refused")) }
+            "wrong" => { ODD.fetch_add(1, SeqCst); Err(AreaError::new(502, "no_list", "The list came in a form this program does not know.")) }
+            _ => Ok(json!({})),
+        } }) };
+        let near = OpSet { key: "house", ops: NEAR_OPS, dispatch: |op, _, _| Box::pin(async move { if op == "tree" { NEAR.fetch_add(1, SeqCst); } Ok(json!({})) }) };
+        let ops = Ops::live(Live { ctx, sets: vec![far, near, list] }, false);
+        // As a page does it, in every frame.
+        let frames = || { for _ in 0..80 { for (a, o) in [("far", "versions"), ("far", "wrong"), ("house", "tree"), ("tools", "update_versions")] { let _ = ops.read::<Value>(a, o, json!({})); } std::thread::sleep(Duration::from_millis(5)) } (FAR.load(SeqCst), ODD.load(SeqCst), NEAR.load(SeqCst)) };
+        let end = |mut j: Job| { for _ in 0..500 { if j.take().is_some() { return } std::thread::sleep(Duration::from_millis(5)) } panic!("it does not end") };
+        assert_eq!(frames(), (1, 1, 1));
+        let shown = ops.read::<Value>("far", "versions", json!({}));
+        assert!(shown.error.is_some_and(|e| e.only_reach()) && !shown.busy, "it says that it failed, and does not look busy");
+        // Events of the controller, a new session, a change somewhere else: the house is read again, and the answer that was
+        // wrong too. The service that is away is left alone.
+        ops.changed("");
+        assert_eq!(frames(), (1, 2, 2));
+        end(ops.run("house", "rename", json!({})));
+        assert_eq!(frames(), (1, 3, 3));
+        // A click: Refresh for everything, or Try again on the page.
+        ops.refresh("");
+        assert_eq!(frames(), (2, 4, 4));
+        ops.changed("");
+        assert_eq!(frames(), (2, 5, 5));
+        ops.refresh("far/versions");
+        assert_eq!(frames(), (3, 5, 5));
+        // A change in its own area: a sign-in may have brought it back.
+        end(ops.run("far", "sign_in", json!({})));
+        assert_eq!(frames(), (4, 6, 6));
+        // Nine minutes later it still waits, after ten it is asked with the next change.
+        ops.grow_old(Duration::from_secs(9 * 60));
+        ops.changed("");
+        assert_eq!(frames(), (4, 7, 7));
+        ops.grow_old(Duration::from_secs(61));
+        ops.changed("");
+        assert_eq!(frames(), (5, 8, 8));
+        // The list that nobody could read: at the start, with Refresh, and after the ten minutes.
+        assert_eq!(LIST.load(SeqCst), 3);
+        assert!(ops.read::<Value>("tools", "update_versions", json!({})).error.is_some_and(|e| !e.only_reach()));
     }
     /// In the program itself, with an op that never ends. Nothing is connected.
     #[test]

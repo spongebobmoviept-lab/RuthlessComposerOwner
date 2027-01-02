@@ -98,7 +98,6 @@ pub async fn nodes(ctx: &Ctx, args: &Args) -> AreaResult {
     if major.is_some_and(|m| m < 4) {
         return old_nodes(ctx, seconds, &known).await;
     }
-    let from_cloud = |e: cloud::CloudError| AreaError::new(502, "account", e.to_string());
     let Some(account) = ctx.account().current().await? else {
         return Err(AreaError::new(401, "not_signed_in", "Sign in with your dealer account first. Node health comes through it."));
     };
@@ -399,9 +398,28 @@ pub async fn overview(ctx: &Ctx) -> AreaResult {
     }))
 }
 
+/// What the account service said when it was asked for the way to the Zigbee service. Not reaching it at all is no
+/// fault (`AreaError::only_reach`); anything it answered is.
+fn from_cloud(e: cloud::CloudError) -> AreaError {
+    let said = e.to_string();
+    if AreaError::from(e).only_reach() { AreaError::no_reach(said) } else { AreaError::new(502, "account", said) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Nothing listens where the account service should be (a port of this computer that is closed again): the quiet
+    /// kind. An answer that is wrong stays a fault.
+    #[test]
+    fn an_account_service_that_cannot_be_reached_is_no_fault() {
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let dead = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap_err();
+        let e = from_cloud(cloud::CloudError::Core(c4_ctx::c4_core::Error::Io(dead)));
+        assert_eq!((e.status, e.code.as_str(), e.only_reach()), (503, "no_reach", true), "{e:?}");
+        let e = from_cloud(cloud::CloudError::BadReply("no token".into()));
+        assert_eq!((e.status, e.code.as_str(), e.only_reach()), (502, "account", false), "{e:?}");
+    }
 
     #[test]
     fn a_dimmer_is_a_zigbee_device_whatever_its_name() {

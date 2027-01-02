@@ -20,6 +20,15 @@ pub struct AreaError {
     pub detail: Option<Value>,
 }
 
+/// The codes that say "it could not be reached right now", see [`AreaError::only_reach`]:
+/// - `no_reach`: an online service of Control4 (the list of versions, the account);
+/// - `offline`: the online driver database, the makers' guides, GitHub;
+/// - `no_answer`, `cannot_reach`: OvrC, or a device in the house that stays silent;
+/// - `device_unreachable`: OvrC is there, the device behind it is not;
+/// - `no_internet`, `unreachable`, `nothing_listens`, `closed`: the network tools, on their way to a camera, a
+///   router or the internet.
+const REACH: &[&str] = &["no_reach", "offline", "no_answer", "cannot_reach", "device_unreachable", "no_internet", "unreachable", "nothing_listens", "closed"];
+
 /// `Result` of an area op. The default success type is a JSON value.
 pub type AreaResult<T = Value> = Result<T, AreaError>;
 
@@ -102,6 +111,24 @@ impl AreaError {
     pub fn internal(message: impl Into<String>) -> AreaError {
         AreaError::new(500, "internal", message)
     }
+
+    /// 503: an online service (Control4's, OvrC, GitHub) or a device could not be reached right now.
+    pub fn no_reach(message: impl Into<String>) -> AreaError {
+        AreaError::new(503, "no_reach", message)
+    }
+
+    /// It is only about reach: something outside this program did not answer or could not be reached right now. That is
+    /// no fault in the project or in the program, so the log keeps it as a warning and it never raises the error count
+    /// on the screen, and what is on screen does not ask again by itself for a while ([`AreaError::ASK_AGAIN`]).
+    ///
+    /// An answer that came but is wrong, a refused sign-in and a bug are not here: they stay errors. Neither is
+    /// "not connected": once there is a controller, everything is read at once.
+    pub fn only_reach(&self) -> bool {
+        REACH.contains(&self.code.as_str())
+    }
+
+    /// How long a question that failed only for reach is not asked again by itself. A click asks at once.
+    pub const ASK_AGAIN: std::time::Duration = std::time::Duration::from_secs(600);
 
     /// Attach extra data.
     pub fn with_detail(mut self, detail: Value) -> AreaError {
