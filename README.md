@@ -7,16 +7,16 @@
 > [!NOTE]
 > **Heads-up, and sorry:** the download buttons on this page used to point at the *dealer* build by mistake, so some people downloaded the wrong program. That is fixed — the buttons below are the homeowner edition. If you got the dealer one from here, please download again.
 
-<p align="center"><a href="../../releases/tag/v0.2.42"><img src="docs/pictures/banner.png" width="100%" alt="Ruthless Composer 0.2.42 — Homeowner Edition. Program your own Control4 from Windows, Mac or Linux. Free."></a></p>
+<p align="center"><a href="../../releases/tag/v0.2.43"><img src="docs/pictures/banner.png" width="100%" alt="Ruthless Composer 0.2.43 — Homeowner Edition. Program your own Control4 from Windows, Mac or Linux. Free."></a></p>
 
 <p align="center">
-  <a href="../../releases/download/v0.2.42/composer-0.2.42-homeowner-windows-x86_64.zip"><img src="docs/pictures/get-windows.svg" width="270" alt="Windows — Homeowner edition"></a>
-  <a href="../../releases/download/v0.2.42/composer-0.2.42-homeowner-macos-aarch64.dmg"><img src="docs/pictures/get-mac.svg" width="270" alt="Mac — Homeowner edition"></a>
-  <a href="../../releases/download/v0.2.42/composer-0.2.42-homeowner-linux-x86_64.deb"><img src="docs/pictures/get-linux.svg" width="270" alt="Linux — Homeowner edition"></a>
+  <a href="../../releases/download/v0.2.43/composer-0.2.43-homeowner-windows-x86_64.zip"><img src="docs/pictures/get-windows.svg" width="270" alt="Windows — Homeowner edition"></a>
+  <a href="../../releases/download/v0.2.43/composer-0.2.43-homeowner-macos-aarch64.dmg"><img src="docs/pictures/get-mac.svg" width="270" alt="Mac — Homeowner edition"></a>
+  <a href="../../releases/download/v0.2.43/composer-0.2.43-homeowner-linux-x86_64.deb"><img src="docs/pictures/get-linux.svg" width="270" alt="Linux — Homeowner edition"></a>
 </p>
 
 <p align="center">
-  <b>Version 0.2.42</b> (beta) &nbsp;·&nbsp;
+  <b>Version 0.2.43</b> (beta) &nbsp;·&nbsp;
   <a href="../../releases">All versions</a> &nbsp;·&nbsp;
   <b><a href="docs/README.md">Guide</a></b> &nbsp;·&nbsp;
   <a href="docs/coming-from-composer.md">Coming from Composer Pro</a> &nbsp;·&nbsp;
