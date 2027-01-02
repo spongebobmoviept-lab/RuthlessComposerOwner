@@ -447,6 +447,8 @@ impl Scenes {
         let toggle = scene["toggle_id"].as_i64();
         let mut others: Vec<(String, String)> = vec![("".into(), "None".into())];
         if off || !os3(cx) { others.push(("off".into(), "Default Off Toggle".into())) }
+        // No toggle scene yet: let them make one right here, the same lights all off, instead of only pointing at a scene that already exists.
+        if toggle.is_none() { others.push(("new".into(), "Create toggle scene (same lights, all off)".into())) }
         others.extend(list(all, "scenes").iter().filter(|x| i(x, "scene_id") != id).map(|x| (i(x, "scene_id").to_string(), s(x, "name").to_string())));
         let hold = Kind::Number { min: Some(0.0), max: Some(3600.0), whole: false };
         let any = i(scene, "track_mode") == 1;
@@ -466,6 +468,7 @@ impl Scenes {
             if let Some(c) = self.form.show(ui, "scene form", &props, |k| match k { "track_mode" if any => "Active when any of its loads matches", "track_mode" => "Active when all its loads match", "second" => says("Toggle Scene"), "lock_loads" => says("Lock Loads"), "user_defined" => "The people who live here can see this scene and run it in their app", _ => "" }) {
                 let old = props.iter().find(|p| p.key == c.key).map(|p| p.value.clone()).unwrap_or_default();
                 if c.key == "second" {
+                    if c.value == "new" { return work.go(cx, custom(id)); }
                     let to = if c.value == "off" { json!("off") } else { json!(c.value.parse::<i64>().ok()) };
                     return work.go(cx, Plan::new("scene_toggle_set", json!({ "scene_id": id, "to": to }), "Scene saved"));
                 }

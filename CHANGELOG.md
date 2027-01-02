@@ -2,12 +2,20 @@
 
 Ruthless Composer, newest first.
 
+## Next
+
+- **Make a toggle scene right from the scene.** In Advanced Lighting, a scene's **Toggle Scene** setting offers
+  "Create toggle scene (same lights, all off)" when it has none yet. The main edition has this since 0.2.42.
+
 ## 0.2.44
 
 - **A failed check for a newer controller OS no longer shows as an error.** When Control4's update service can't be
   reached (for example a PC that blocks `services.control4.com`), the check used to be logged as an error and raised
   the error count on screen, over and over. It is now a quiet "couldn't reach Control4 right now"; the Update Manager
-  still says so plainly when you look for updates. Nothing else changes.
+  still says so plainly when you look for updates.
+- **OvrC: "nobody waiting" is no longer an error.** With the OvrC page open, the program asks OvrC now and then whether
+  a customer chose you as their dealer. With nobody waiting, OvrC answers "Success" and sends no list, and the program
+  logged "OvrC answered in a way this program does not know" each time. It says "Nobody yet." now.
 
 ## 0.2.43 — homeowner build
 
