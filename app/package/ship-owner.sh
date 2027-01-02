@@ -14,7 +14,9 @@ linux() {
   podman run --rm -v "$repo:$repo:ro" -v "$B/target-old-owner:/t" -v "$HOME/.cargo:$HOME/.cargo" -v "$chain:$chain:ro" \
     -e HOME="$HOME" -e PATH="$chain/bin:/usr/bin:/bin:/usr/sbin:/sbin" -e CARGO_TARGET_DIR=/t -e JOBS=8 -e OWNER=1 \
     -w "$app" composer-old-linux bash package/linux/package.sh /t/dist || return 1
-  local deb; deb=$(ls "$B"/target-old-owner/dist/c4composer_*.deb 2>/dev/null | head -1)
+  # Of this version by name, and looked into: packages of earlier versions lie in the same folder (0.2.42 went out with 0.2.41 inside).
+  local deb=$B/target-old-owner/dist/c4composer_${version}_amd64.deb
+  [ "$(dpkg-deb -f "$deb" Version)" = "$version" ] || { echo "$deb is not version $version" >&2; return 1; }
   rm -rf "$out/linux"; mkdir -p "$out/linux"
   cp "$B/target-old-owner/dist/$name-linux-x86_64.tar.gz" "$out/linux/" || return 1
   cp "$deb" "$out/linux/$name-linux-x86_64.deb" || return 1

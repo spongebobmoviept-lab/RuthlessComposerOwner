@@ -46,11 +46,14 @@ async fn no_answer_is_an_error_and_the_line_is_asked_where_the_system_manager_is
     assert!(server("127.0.0.1").call_tool("sysman", json!({ "port": speaks })).await.unwrap().contains("director enabled"));
 
     // Without a port: an address of this computer that nobody else uses, where the real port is free. Linux only has those.
+    // The process number is in them, so that two runs at the same time do not meet.
     if cfg!(target_os = "linux") {
-        stand_in("127.0.58.10:5810", tls.clone(), "NAME STATE\ndirector enabled\nOK\n").await.unwrap();
-        assert!(server("127.0.58.10").call_tool("sysman", json!({})).await.unwrap().contains("director enabled"));
-        stand_in("127.0.58.11:5810", tls, "").await.unwrap();
-        let e = server("127.0.58.11").call_tool("sysman", json!({})).await.unwrap_err().message;
+        let pid = std::process::id();
+        let own = |n: u8| format!("127.{n}.{}.{}", pid >> 8 & 255, pid & 255);
+        stand_in(&format!("{}:5810", own(58)), tls.clone(), "NAME STATE\ndirector enabled\nOK\n").await.unwrap();
+        assert!(server(&own(58)).call_tool("sysman", json!({})).await.unwrap().contains("director enabled"));
+        stand_in(&format!("{}:5810", own(59)), tls, "").await.unwrap();
+        let e = server(&own(59)).call_tool("sysman", json!({})).await.unwrap_err().message;
         assert!(e.contains("No answer from the System Manager"), "{e}");
     }
 }

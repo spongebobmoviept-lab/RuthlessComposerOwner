@@ -1376,6 +1376,8 @@ fn a_file_picked_in_an_announcement_goes_into_it() {
     t.click("Dinner is ready");
     pick(&mut t, "Audio File");
     t.click("Add a file from this computer...");
+    // The folder is read beside the window.
+    t.wait_for("bell.wav");
     t.click("Music");
     t.click("bell.wav");
     t.click("Add");
