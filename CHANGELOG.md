@@ -2,6 +2,23 @@
 
 Ruthless Composer, newest first.
 
+## 0.2.43 — homeowner build
+
+- **Writing programming into a saved project file no longer calls a file with missing steps "verified".**
+  The tool that copies programming into a saved project (`.c4p`, used through an AI) could leave steps out,
+  and it changed the number stored on every "Else" line, while the answer still said `verified: true`.
+  Found and reported by a user, thank you ([#1](https://github.com/spongebobmoviept-lab/RuthlessComposerOwner/issues/1)).
+  - Into a copy of the same project, every line now comes back exactly as it was.
+  - Into another project, a step that cannot be matched is still left out, never guessed. The answer now says
+    so first: `complete: false`, how many steps are missing, and which.
+  - `verified` is only true when nothing is missing. Each result is compared with the original, not only
+    with what the tool meant to write.
+  - Where two devices in one room share a name and it is not clear which one is meant, the step is listed
+    instead of going to the first one.
+  - Files made with this tool by 0.2.22 to 0.2.42 may be incomplete: make them again from the original.
+- **A click on a camera's page is no longer lost.** When the line about the live video came up at the very moment of a click,
+  the buttons below it missed that click.
+
 ## 0.2.42 — homeowner build
 
 - **Coming from the jailbreak now just works — no setup.** If you opened your

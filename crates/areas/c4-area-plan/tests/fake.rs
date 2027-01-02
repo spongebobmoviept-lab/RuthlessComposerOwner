@@ -846,7 +846,7 @@ async fn truly_ambiguous_custom_buttons_are_listed_not_guessed() {
         &ctx,
     )).await.unwrap_or_else(|e: AreaError| panic!("write_programming: {} {:?}", e.message, e.detail));
 
-    assert_eq!(w["verified"], json!(true), "{w:#}");
+    assert_eq!(w["verified"], json!(false), "{w:#}");
     assert_eq!(w["all_accounted"], json!(true), "ambiguous entries are listed, so the count still balances: {w:#}");
     assert_eq!(w["written"].as_i64().unwrap(), 0, "neither ambiguous button is guessed at: {w:#}");
     let nm = w["not_mapped"].as_array().unwrap();

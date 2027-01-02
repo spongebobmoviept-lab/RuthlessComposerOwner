@@ -342,7 +342,8 @@ impl Cameras {
             ui.add_space(4.0);
             // Always the same room for it: what stands below must not move away under the mouse.
             let (says, top) = (self.says(&ip), ui.cursor().top());
-            if !says.is_empty() { controls::hint(ui, &says); }
+            // In a part of its own: without it, every button below gets another number when the words come, and a click under way is lost.
+            ui.scope(|ui| if !says.is_empty() { controls::hint(ui, &says); });
             ui.add_space((top + 36.0 - ui.cursor().top()).max(0.0));
             let protect = in_protect(d);
             let own = self.own_of(d);

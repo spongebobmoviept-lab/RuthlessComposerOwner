@@ -17,6 +17,11 @@ use c4_ctx::{json, AreaError, AreaResult, Args, Ctx, Value};
 use crate::drivers::Drivers;
 use crate::house::{self, House};
 
+/// In a plan: which saved project its programming was read from, as the sha256 of its project.xml. It says nothing about the
+/// house or this computer. Where the target is the very same project every number means the same, also one nobody has a name for.
+pub(crate) const PROJECT: &str = "programming project";
+pub(crate) fn mark(xml: &str) -> String { use sha2::Digest; sha2::Sha256::digest(xml.as_bytes()).iter().map(|b| format!("{b:02x}")).collect() }
+
 /// `write_programming`: take the programming a source plan holds and write it into a copy of a
 /// target `.c4p`, every reference remapped to the target's own items by name.
 pub async fn write_programming(ctx: &Ctx, a: &Args) -> AreaResult {
@@ -75,7 +80,16 @@ fn asked_map(a: &Args) -> AreaResult<Vec<(String, String)>> {
     }
 }
 
-/// A house gives two devices of one name in one room a name each, and says so in this sentence. Which of the two is meant nobody can tell.
+/// A house gives two devices of one name in one room a name each, and says so in a sentence: the two names out of it.
+fn both_names(said: &str) -> Vec<String> {
+    let read = || {
+        let (own, rest) = said.strip_prefix("Two are called \"")?.split_once("\" in ")?;
+        let (room, other) = rest.rsplit_once(": one of them is \"")?;
+        Some(vec![format!("{room}->{own}"), format!("{room}->{}", other.strip_suffix("\" in the plan")?)])
+    };
+    read().unwrap_or_default()
+}
+/// Which of two with one name is meant nobody can tell.
 fn twice(said: &[String], name: &str) -> bool {
     let Some((room, own)) = name.split_once("->") else { return false };
     said.iter().any(|s| s.starts_with(&format!("Two are called \"{own}\" in {room}:")))
@@ -164,6 +178,8 @@ fn run(into: &Path, out: &Path, source: &Source, map: &[(String, String)]) -> Re
     let target = house::House::read(&root, &dr);
     let proj = c4_area_programming::remap::proj_from_project(&root);
     let mut lut = Lut::build(&target, &root);
+    // With a map somebody wants something moved, also within one project.
+    lut.same = map.is_empty() && source.plan[PROJECT].as_str().is_some_and(|m| m == mark(&xml));
 
     // Devices that are called differently in the target. From here on the source is read with the names of the target, so
     // that finding, writing and reading back all speak of the same ones.
@@ -171,6 +187,7 @@ fn run(into: &Path, out: &Path, source: &Source, map: &[(String, String)]) -> Re
     let mut ours = source_devices(source.plan, source.names);
     let said: Vec<String> = source.plan["notes"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
     let map = checked_map(map, &ours, &said, &theirs, &target.twice)?;
+    lut.twice = said.iter().chain(&target.twice).flat_map(|s| both_names(s)).collect();
     let names = &renamed(source.names, &map);
     ours = ours.into_iter().map(|(n, d)| (map.get(&n).cloned().unwrap_or(n), d)).collect();
 
@@ -218,12 +235,18 @@ fn run(into: &Path, out: &Path, source: &Source, map: &[(String, String)]) -> Re
             rep.not_mapped.push(advised(json!({ "at": on, "reason": format!("the event's owner (\"{}\") is not in this project, so its script has nowhere to go", lut.owner_name(device, names, &on)), "steps": captured }), lut.suggest(&key, names, &ours)));
             continue;
         };
+        if let Some(why) = lut.doubt(owner, device, owner_name_of(names, device)) {
+            rep.not_mapped.push(json!({ "at": on, "reason": why, "steps": captured }));
+            continue;
+        }
         let owner_info = names.get(format!("item:{device}"));
         let owner_is_agent = owner_info.and_then(|i| i.get("agent")).and_then(Value::as_bool) == Some(true);
         // The event number. For a variable-triggered event it is the variable's id, for a schedule/
         // timer/macro/custom-button event it is the agent entry's id — both re-found by NAME. For a
         // normal device it is a driver event number and stays.
-        let event_new = if device == 100_001 {
+        let event_new = if lut.same {
+            event
+        } else if device == 100_001 {
             match ev.get("trigger").and_then(|t| t.get("variable")).and_then(Value::as_str) {
                 Some(var) => match lut.project_var(var) {
                     Some(id) => id,
@@ -267,6 +290,8 @@ fn run(into: &Path, out: &Path, source: &Source, map: &[(String, String)]) -> Re
             }
         }
         let rw = c4_area_programming::remap::rewrite_event(&proj, &script, &now).map_err(|e| e.message)?;
+        let left: usize = rw.left_out.iter().map(|l| l.steps).sum();
+        if rw.written + left != captured { return Err(format!("{} of the {captured} steps of \"{on}\" would be lost without being listed, so nothing was saved", captured.saturating_sub(rw.written + left))) }
         for ls in &rw.left_out {
             let reason = ls.keys.first().map(|k| why.get(k).cloned().unwrap_or_else(|| lut.reason(k, names))).unwrap_or_else(|| "a reference could not be matched".into());
             rep.not_mapped.push(advised(json!({ "at": on, "step": ls.text, "reason": reason, "steps": ls.steps }), ls.keys.iter().find_map(|k| lut.suggest(k, names, &ours))));
@@ -280,7 +305,10 @@ fn run(into: &Path, out: &Path, source: &Source, map: &[(String, String)]) -> Re
             }
             continue;
         }
-        if target_has_programming(&root, owner, event_new) {
+        // It stands there already, line for line: then nothing of it is touched.
+        let there = target.programs.iter().find(|e| e["device"].as_i64() == Some(owner) && e["event"].as_i64() == Some(event_new));
+        let keep = match there { Some(t) => t["off"].as_bool().unwrap_or(false) == off && c4_area_programming::remap::same_script(&t["script"], &rw.script).map_err(|e| e.message)?, None => false };
+        if !keep && target_has_programming(&root, owner, event_new) {
             rep.replaced.push(on.clone());
         }
         rep.events += 1;
@@ -288,7 +316,7 @@ fn run(into: &Path, out: &Path, source: &Source, map: &[(String, String)]) -> Re
         let there: std::collections::HashSet<String> = c4_area_programming::remap::uses_of(&rw.script).map_err(|e| e.message)?.into_iter().collect();
         written_keys.extend(now.iter().filter(|(_, to)| to.as_ref().is_some_and(|t| there.contains(t))).map(|(k, _)| k.clone()));
         owners.push(format!("item:{device}"));
-        to_write.push(Wrote { owner, event: event_new, off, xml: rw.codeitems_xml, expected: rw.script, src_device: device, src_event: event });
+        to_write.push(Wrote { owner, event: event_new, off, xml: rw.codeitems_xml, expected: rw.script, src_device: device, src_event: event, keep, whole: left == 0 });
     }
     rep.names_mapped = mapped_keys.len();
 
@@ -301,7 +329,7 @@ fn run(into: &Path, out: &Path, source: &Source, map: &[(String, String)]) -> Re
     // VERIFY by reading the written file back: numbers -> names, compared with the source. This can
     // fail — if any step did not land on the item with the same name as in the source, the result is
     // thrown away and nothing is published. It returns the steps actually found in the written file.
-    let read_back = match verify(&part, names, programs, &to_write) {
+    let read_back = match verify(&part, names, programs, &to_write, lut.same) {
         Ok(n) => n,
         Err(bad) => {
             let _ = std::fs::remove_file(&part);
@@ -322,7 +350,14 @@ fn run(into: &Path, out: &Path, source: &Source, map: &[(String, String)]) -> Re
     // the steps we meant to write (read back) AND the rest are listed as not mapped.
     let left = rep.not_mapped.iter().map(|n| n["steps"].as_u64().unwrap_or(0) as usize).sum::<usize>();
     let all = read_back == rep.written && rep.captured == read_back + left;
+    // What counts for the person: is it all there. Left out and listed is not all there.
+    let complete = all && left == 0 && rep.not_mapped.is_empty();
+    let result = if complete { format!("All {} steps are in the new file. It was read back and held against the source.", rep.captured) }
+        else { format!("NOT complete: {left} of {} steps are missing in the new file. not_mapped says which and why. What was written was read back and is right.{}", rep.captured, if source_file.is_none() { " With source_file (the saved project it came from) more of them can often be written." } else { "" }) };
     Ok(json!({
+        "result": result,
+        "complete": complete,
+        "left_out": left,
         "result_path": out.display().to_string(),
         "written": rep.written,
         "captured": rep.captured,
@@ -334,7 +369,7 @@ fn run(into: &Path, out: &Path, source: &Source, map: &[(String, String)]) -> Re
         "replaced_target_programming": rep.replaced,
         "left_target_programming_alone": rep.left_target_alone,
         "all_accounted": all,
-        "verified": true,
+        "verified": complete,
     }))
 }
 
@@ -344,6 +379,13 @@ fn run(into: &Path, out: &Path, source: &Source, map: &[(String, String)]) -> Re
 struct Dev2 {
     id: i64,
     parts: Vec<(Option<i64>, String)>,
+}
+
+/// The item in a key: `item:<d>`, `var:<d>,<v>`.
+fn number_of(key: &str) -> i64 { key.split_once(':').and_then(|(_, k)| k.split(',').next()?.trim().parse().ok()).unwrap_or(-1) }
+fn owner_name_of(names: &Value, device: i64) -> &str {
+    let i = &names[format!("item:{device}").as_str()];
+    if i["agent"] == true || i["room"] == true { "" } else { i["name"].as_str().unwrap_or("") }
 }
 
 /// Everything in the target needed to find a captured reference again by name.
@@ -364,6 +406,10 @@ struct Lut {
     dev_vars: HashMap<i64, Vec<(i64, String)>>,
     /// device indices whose driver file says that the light does not dim.
     flat: std::collections::HashSet<usize>,
+    /// The target is the very project the programming was read from: every number stays what it is.
+    same: bool,
+    /// "Room->Name" of devices that share their name with another one of that room, here or in the source.
+    twice: std::collections::HashSet<String>,
 }
 /// The variables of the light part (`light_v2.c4i`) that only a light that dims has: PRESET_LEVEL. Measured: the panel's
 /// non-dimmable light has the same part, byte for byte, and all of its variables but this one.
@@ -411,7 +457,13 @@ impl Lut {
                 agent_elem.insert(id, a.clone());
             }
         }
-        Lut { devs, dev, vars, rooms, agents, agent_elem, dev_vars, flat: Default::default() }
+        Lut { devs, dev, vars, rooms, agents, agent_elem, dev_vars, flat: Default::default(), same: false, twice: Default::default() }
+    }
+
+    /// Two of one room have one name: which is which only the order in the project said, and that can be another one here.
+    /// It is the same one without a doubt only where it also has the same number.
+    fn doubt(&self, found: i64, was: i64, name: &str) -> Option<String> {
+        (!self.same && found != was && self.twice.contains(name)).then(|| format!("more than one device is called \"{name}\" (or was, in the source), so it is not clear which one is meant"))
     }
 
     /// A room by name (an event owner or a step's target). `None` if absent or the name is ambiguous.
@@ -467,6 +519,7 @@ impl Lut {
 
     /// The owner of an event, by name/kind. `None` with no confident match (never a number fallback).
     fn owner(&self, device: i64, names: &Value) -> Option<i64> {
+        if self.same { return Some(device) }
         let info = names.get(format!("item:{device}"))?;
         let name = info.get("name").and_then(Value::as_str)?;
         if info.get("agent").and_then(Value::as_bool) == Some(true) { return self.agent(info); }
@@ -481,6 +534,8 @@ impl Lut {
 
     /// Resolve one reference key to the target key it becomes, by name. `Err` = leave the step out.
     fn resolve(&self, key: &str, names: &Value, source_drivers: Option<&HashMap<String, Vec<u8>>>, target_drivers: &HashMap<String, Vec<u8>>) -> Result<String, String> {
+        // One that the plan does not speak of came in by hand.
+        if self.same && names.get(key).is_some() { return Ok(key.to_string()) }
         let info = names.get(key).cloned().unwrap_or(Value::Null);
         let is = |f: &str| info.get(f).and_then(Value::as_bool) == Some(true);
         if key.starts_with("item:") {
@@ -499,7 +554,8 @@ impl Lut {
             }
             let driver = info.get("driver").and_then(Value::as_str).unwrap_or("");
             let n = self.device(name, driver)?;
-            Ok(format!("item:{}", self.item_of(n, info.get("part").and_then(Value::as_u64), name)?))
+            let id = self.item_of(n, info.get("part").and_then(Value::as_u64), name)?;
+            match self.doubt(id, number_of(key), name) { Some(why) => Err(why), None => Ok(format!("item:{id}")) }
         } else if key.starts_with("var:") {
             if is("project_variable") {
                 let name = info.get("name").and_then(Value::as_str).ok_or_else(|| self.reason(key, names))?;
@@ -540,6 +596,7 @@ impl Lut {
         let n = self.devs.iter().find(|((nm, _), _)| nm == of).and_then(|(_, v)| v.first().copied())
             .ok_or_else(|| format!("the device \"{of}\" (whose driver variable this is) is not in this project"))?;
         let item = self.item_of(n, part, of)?;
+        if let Some(why) = self.doubt(item, number_of(key), of) { return Err(why) }
         // What the target lists for that item, and whether it says what they are called.
         let there: &[(i64, String)] = self.dev_vars.get(&item).map_or(&[], Vec::as_slice);
         // PRIMARY: a variable of the same name at that exact item is the same variable — use its number.
@@ -632,6 +689,10 @@ struct Wrote {
     expected: Value,
     src_device: i64,
     src_event: i64,
+    /// The target has exactly this already.
+    keep: bool,
+    /// Nothing of the source event was left out.
+    whole: bool,
 }
 
 fn target_has_programming(root: &Element, device: i64, event: i64) -> bool {
@@ -652,18 +713,21 @@ fn splice(root: &Element, events: &[Wrote]) -> String {
             root.children.last_mut().unwrap()
         }
     };
-    for Wrote { owner: device, event, off, xml: steps, .. } in events {
-        mgr.children.retain(|c| {
-            !(c.name == "event"
+    for Wrote { owner: device, event, off, xml: steps, .. } in events.iter().filter(|w| !w.keep) {
+        let is = |c: &Element| {
+            c.name == "event"
                 && c.child_text("deviceid").and_then(|t| t.trim().parse::<i64>().ok()) == Some(*device)
-                && c.child_text("eventid").and_then(|t| t.trim().parse::<i64>().ok()) == Some(*event))
-        });
+                && c.child_text("eventid").and_then(|t| t.trim().parse::<i64>().ok()) == Some(*event)
+        };
+        // In the place of the one that was there.
+        let at = mgr.children.iter().position(is).unwrap_or(mgr.children.len());
+        mgr.children.retain(|c| !is(c));
         let shell = format!(
             "<codeitem><id>0</id><device>0</device><type>1</type><display></display><cmdcond></cmdcond><subitems>{steps}</subitems><creator>0</creator><creatorstate></creatorstate><enabled>{}</enabled></codeitem>",
             if *off { "False" } else { "True" }
         );
         if let Ok(el) = Element::parse(&format!("<event><deviceid>{device}</deviceid><eventid>{event}</eventid>{shell}</event>")) {
-            mgr.children.push(el);
+            mgr.children.insert(at, el);
         }
     }
     root.to_xml()
@@ -729,7 +793,7 @@ fn rewrite_c4p(src: &Path, out: &Path, new_xml: &str) -> Result<(), String> {
 /// Read the written `.c4p` back and confirm, BY NAME, that every event we wrote landed on the right
 /// item with the right references. The result is captured exactly as a house, so its ids turn back
 /// into names the same way the source's did; the two name-sets per event must match.
-fn verify(result: &Path, src_names: &Value, src_programs: &[Value], wrote: &[Wrote]) -> Result<usize, String> {
+fn verify(result: &Path, src_names: &Value, src_programs: &[Value], wrote: &[Wrote], same: bool) -> Result<usize, String> {
     let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
     let xml = read_project_entry(result).and_then(|_| crate::extract_c4p(result, tmp.path()))?;
     let root = Element::parse(&xml).map_err(|e| e.to_string())?;
@@ -757,6 +821,16 @@ fn verify(result: &Path, src_names: &Value, src_programs: &[Value], wrote: &[Wro
             .ok_or_else(|| format!("the event the write-back placed on {}/{} is not in the written file", w.owner, w.event))?;
         let r_script = r_ev.get("script").cloned().unwrap_or(Value::Array(vec![]));
         read_back += c4_area_programming::remap::step_count(&r_script).unwrap_or(0);
+
+        // AGAINST THE SOURCE ITSELF, not against what was meant to be written: a step that got lost or changed on the way to
+        // `expected` is not in `expected` either.
+        let of_source = src_programs.iter().find(|e| e["device"].as_i64() == Some(w.src_device) && e["event"].as_i64() == Some(w.src_event)).map(|e| &e["script"]);
+        if let (true, Some(src)) = (w.whole, of_source) {
+            let as_it_was = if same { c4_area_programming::remap::same_script(src, &r_script) } else { c4_area_programming::remap::step_shapes(src).and_then(|a| Ok(a == c4_area_programming::remap::step_shapes(&r_script)?)) };
+            if !as_it_was.map_err(|e| e.message)? { return Err(format!("the event on {}/{} is not the same as in the source, although nothing of it was left out", w.owner, w.event)) }
+            // The very same project, line for line: a number without a name is the right one too.
+            if same { continue }
+        }
 
         // STEP FOR STEP: the written file, read back, must do exactly what was meant to be written —
         // same command, values, order, nesting and on/off, and the same target BY NAME. A reference the
@@ -848,10 +922,10 @@ mod tests {
         let right_house = house::House::read(&Element::parse(&right).unwrap(), &dr);
         let expected = right_house.programs[0]["script"].clone();
 
-        let wrote = vec![Wrote { owner: 31, event: 1, off: false, xml: String::new(), expected, src_device: 10, src_event: 1 }];
+        let wrote = vec![Wrote { owner: 31, event: 1, off: false, xml: String::new(), expected, src_device: 10, src_event: 1, keep: false, whole: true }];
         // The wrong result (Amp, part 30) must be refused; the right result (Receiver, part 10) accepted.
-        assert!(verify(&result, &src.programming_names, &src.programs, &wrote).is_err(), "a step on the wrong-named item must be caught by the read-back check");
-        assert_eq!(verify(&okp, &src.programming_names, &src.programs, &wrote).unwrap(), 1, "the right result reads back one step");
+        assert!(verify(&result, &src.programming_names, &src.programs, &wrote, false).is_err(), "a step on the wrong-named item must be caught by the read-back check");
+        assert_eq!(verify(&okp, &src.programming_names, &src.programs, &wrote, false).unwrap(), 1, "the right result reads back one step");
     }
 
     // The read-back counts each TARGET event ONCE. Two written events that share a place collapsed
@@ -875,9 +949,9 @@ mod tests {
         let expected = h.programs[0]["script"].clone();
         // TWO written events claim the same place (31/1): the file holds only one, so a step was lost.
         let wrote = vec![
-            Wrote { owner: 31, event: 1, off: false, xml: String::new(), expected: expected.clone(), src_device: 31, src_event: 1 },
-            Wrote { owner: 31, event: 1, off: false, xml: String::new(), expected, src_device: 99, src_event: 2 },
+            Wrote { owner: 31, event: 1, off: false, xml: String::new(), expected: expected.clone(), src_device: 31, src_event: 1, keep: false, whole: true },
+            Wrote { owner: 31, event: 1, off: false, xml: String::new(), expected, src_device: 99, src_event: 2, keep: false, whole: true },
         ];
-        assert!(verify(&result, &h.programming_names, &h.programs, &wrote).is_err(), "two events collapsed onto one target place must be caught by the read-back");
+        assert!(verify(&result, &h.programming_names, &h.programs, &wrote, false).is_err(), "two events collapsed onto one target place must be caught by the read-back");
     }
 }

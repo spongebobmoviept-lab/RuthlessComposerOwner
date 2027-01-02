@@ -149,6 +149,31 @@ pub fn step_signatures(script: &Value, names: &Value) -> AreaResult<Vec<String>>
     Ok(out)
 }
 
+/// Whether two scripts are the same line for line: numbers, values, labels, order, nesting, on and off. Only the ids of the
+/// lines themselves say nothing.
+pub fn same_script(a: &Value, b: &Value) -> AreaResult<bool> {
+    fn plain(lines: &[Line]) -> Vec<Line> {
+        lines.iter().map(|l| Line { xml: Element::parse(&l.xml).map(|e| e.to_xml()).unwrap_or_else(|_| l.xml.trim().to_string()), expr: plain(&l.expr), steps: plain(&l.steps), ..l.clone() }).collect()
+    }
+    let read = |v: &Value| Ok::<_, c4_ctx::AreaError>(script::lines_json(&plain(&script::without_ids(&script::lines_from_json(v)?))));
+    Ok(read(a)? == read(b)?)
+}
+
+/// What every step of a script is, without what it points at: depth, kind, on or off, and the command. The same before and
+/// after a rewrite that left nothing out, whatever the numbers and names are in the other project. So a source can be held
+/// against a result without asking the rewriter what it meant to write.
+pub fn step_shapes(script: &Value) -> AreaResult<Vec<String>> {
+    fn shape(l: &Line, depth: usize, out: &mut Vec<String>) {
+        let cmd = crate::model::parse_cmdcond(&l.xml).map(|c| format!("{}/{}", c.name, c.params.len())).unwrap_or_default();
+        out.push(format!("{depth}|{}|{}|{cmd}|{}", l.kind, l.enabled, paste::ref_keys(l).len()));
+        for e in &l.expr { shape(e, depth, out) }
+        for s in &l.steps { shape(s, depth + 1, out) }
+    }
+    let mut out = vec![];
+    for l in &script::lines_from_json(script)? { shape(l, 0, &mut out) }
+    Ok(out)
+}
+
 /// Which references of a line (its own, or any inside its And/Or condition) cannot be mapped.
 fn dropped_keys(l: &Line, now: &BTreeMap<String, Option<String>>) -> Vec<String> {
     let mut keys = vec![];

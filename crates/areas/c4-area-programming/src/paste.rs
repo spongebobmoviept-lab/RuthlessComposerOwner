@@ -233,7 +233,7 @@ pub(crate) fn apply(p: &Proj, plan: Plan) -> Vec<Line> {
     out_ids.remove(&0);
     take(&mut lines, &out_ids);
     fn all(lines: &mut [Line], f: &mut dyn FnMut(&mut Line)) { for l in lines { f(l); all(&mut l.expr, f); all(&mut l.steps, f) } }
-    all(&mut lines, &mut |l| { if l.kind == ELSE { l.device = p.names.root } else if uses(l).iter().any(|u| now.contains_key(u)) { change(p, l, &was, &now) } });
+    all(&mut lines, &mut |l| { if l.kind == ELSE { /* An Else is about nothing. What a project writes there (100000 is the same in every one) stays; an item number of another project does not. */ if l.device != crate::PROGRAMMING_CONTROL && l.device != 0 { l.device = p.names.root } } else if uses(l).iter().any(|u| now.contains_key(u)) { change(p, l, &was, &now) } });
     script::without_ids(&lines)
 }
 /// The line is about this item or variable. An item takes its variables along.

@@ -71,6 +71,7 @@ jobs:
         run: |
           cargo test --no-fail-fast -p c4-core --lib
           cargo test --no-fail-fast -p c4-area-system --lib
+          cargo test --no-fail-fast -p c4-area-programming -p c4-area-plan
           cd app
           cargo test --no-fail-fast -p ui-shell --lib
           cargo build -p composer
