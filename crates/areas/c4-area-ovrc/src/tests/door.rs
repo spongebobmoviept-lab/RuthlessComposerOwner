@@ -415,3 +415,28 @@ async fn a_test_that_brings_nothing_reaches_nothing() {
     assert_eq!(e.code, "cannot_reach");
     let _ = (Way::real(), Store::over(Arc::new(Arc::<Drawer>::default())));
 }
+
+/// OvrC cannot be reached: nothing comes back for a list, for the sign-in, or for the web page with the key. That is
+/// no fault in the project or the program: the quiet kind (`AreaError::only_reach`), a warning in the log. An answer
+/// that came and cannot be read, and a refused sign-in, are not of that kind.
+#[tokio::test(start_paused = true)]
+async fn ovrc_that_cannot_be_reached_is_no_fault() {
+    let d = Desk::on();
+    d.stand.instead("GET v2/customers", Answer::Nothing, 9);
+    let e = d.err("customers", json!({})).await;
+    assert_eq!((e.status, e.code.as_str(), e.only_reach()), (504, "no_answer", true), "{e:?}");
+    d.stand.instead("GET v2/users/notifications", Answer::Text(200, "<html>".into()), 9);
+    let e = d.err("notifications", json!({})).await;
+    assert_eq!((e.code.as_str(), e.only_reach()), ("strange_answer", false), "{e:?}");
+    // Nobody is signed in, and nothing answers.
+    let d = Desk::off();
+    d.stand.instead("POST v1/users/login", Answer::Nothing, 1);
+    let e = d.sign_in().await.unwrap_err();
+    assert_eq!((e.status, e.code.as_str(), e.only_reach()), (504, "no_answer", true), "{e:?}");
+    let d = Desk::off();
+    d.stand.instead("GET /", Answer::Nothing, 9);
+    let e = d.sign_in().await.unwrap_err();
+    assert_eq!((e.status, e.code.as_str(), e.only_reach()), (502, "cannot_reach", true), "{e:?}");
+    let e = Desk::off().err("sign_in", json!({ "email": EMAIL, "password": "wrong-one" })).await;
+    assert_eq!((e.code.as_str(), e.only_reach()), ("sign_in_refused", false), "{e:?}");
+}

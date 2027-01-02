@@ -260,13 +260,23 @@ pub fn newer(answer: &str, now: &str) -> Option<Vec<String>> {
     v.dedup();
     Some(v.into_iter().rev().map(|(_, t)| t).collect())
 }
+/// How long Control4's answer is kept: new versions come a few times a year, and a page that shows "there is a newer one"
+/// is read again after every change in the house.
+const LIST_GOOD: Duration = Duration::from_secs(3600);
+/// What Control4 offers, asked at most once an hour for one version. `fresh`: somebody pressed a button, ask now. A failure
+/// is not kept here: a page does not ask again by itself for a while (`AreaError::only_reach`), a person or an AI may.
+async fn offered(ctx: &Ctx, now: &str, fresh: bool, way: &dyn Transport) -> AreaResult<Vec<String>> {
+    let key = format!("tools:versions_offered:{now}");
+    if fresh { ctx.invalidate(&key) }
+    Ok(ctx.cached(&key, LIST_GOOD, || asked(way, now)).await?.to_vec())
+}
 /// Ask Control4 which versions there are. It hears the version and nothing about the house, the dealer or the controller.
-async fn offered(now: &str) -> AreaResult<Vec<String>> {
+async fn asked(way: &dyn Transport, now: &str) -> AreaResult<Vec<String>> {
     if number(now).is_none() { return Err(AreaError::conflict(format!("What this controller runs (\"{now}\") is not a version Control4's list can be asked for."))) }
     let body = format!("<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><GetVersions xmlns=\"http://services.control4.com/updates/v2_0/\"><currentVersion>{now}</currentVersion></GetVersions></soap:Body></soap:Envelope>");
     let ask = |path: &'static str| {
         let q = http::Request::new("POST", HOST, path).header("Content-Type", "text/xml; charset=utf-8").header("SOAPAction", "\"http://services.control4.com/updates/v2_0/GetVersions\"").body(body.clone().into_bytes());
-        async move { Https::default().send(HOST, q).await.map_err(|e| e.to_string()).and_then(|r| if r.status == 200 { Ok(r.text()) } else { Err(format!("it answered {}", r.status)) }) }
+        async move { way.send(HOST, q).await.map_err(|e| e.to_string()).and_then(|r| if r.status == 200 { Ok(r.text()) } else { Err(format!("it answered {}", r.status)) }) }
     };
     let (old, new) = tokio::join!(ask(LISTS[0]), ask(LISTS[1]));
     both(old, new, now)
@@ -279,8 +289,9 @@ fn both(old: Result<String, String>, new: Result<String, String>, now: &str) -> 
         // Reaching Control4's online list is not about the project or the controller: a failure here is `no_reach`,
         // which the log keeps as a Warn, not an Error. Asking "is there a newer OS?" and getting no answer must never
         // raise the error count on the screen. The Update Manager still says so in plain words when the owner looks.
-        let text = r.map_err(|e| AreaError::new(503, "no_reach", format!("Control4's list of versions could not be read: {e}")))?;
-        for v in newer(&text, now).ok_or_else(|| AreaError::new(503, "no_reach", "Control4's list of versions came in a form this program does not know."))? { if !all.contains(&v) { all.push(v) } }
+        let text = r.map_err(|e| AreaError::no_reach(format!("Control4's list of versions could not be read: {e}")))?;
+        // A list that came and cannot be read is another thing: Control4 changed it, and the program has to follow.
+        for v in newer(&text, now).ok_or_else(|| AreaError::new(502, "no_list", "Control4's list of versions came in a form this program does not know."))? { if !all.contains(&v) { all.push(v) } }
     }
     all.sort_by_key(|v| std::cmp::Reverse(number(v)));
     Ok(all)
@@ -307,10 +318,11 @@ async fn running(ctx: &Ctx) -> AreaResult<(String, bool)> {
     Ok((v, is_virtual(&info.name, &common)))
 }
 /// `update_versions`: what Control4 offers for this controller, and which of it can be started here.
-pub async fn versions(ctx: &Ctx) -> AreaResult {
+pub async fn versions(ctx: &Ctx, a: &Args) -> AreaResult {
+    let fresh = a.bool_or("fresh", false)?;
     let (now, _) = running(ctx).await?;
     let only = only(ctx).await;
-    let all: Vec<Value> = offered(&now).await?.into_iter().filter(|v| only.as_ref().is_none_or(|o| v.contains(o.as_str()))).map(|v| { let ok = allowed(&v); json!({ "version": v, "here": ok, "why_not": if ok { "" } else { PERMISSION } }) }).collect();
+    let all: Vec<Value> = offered(ctx, &now, fresh, &Https::default()).await?.into_iter().filter(|v| only.as_ref().is_none_or(|o| v.contains(o.as_str()))).map(|v| { let ok = allowed(&v); json!({ "version": v, "here": ok, "why_not": if ok { "" } else { PERMISSION } }) }).collect();
     // What starting one asks for, so that the page can say it before.
     let name = project(ctx).await.unwrap_or_default();
     let backup = !name.is_empty() && saved(ctx, &name).await;
@@ -331,7 +343,7 @@ pub(crate) async fn saved(ctx: &Ctx, name: &str) -> bool {
 pub async fn start(ctx: &Ctx, a: &Args) -> AreaResult {
     let (now, _) = running(ctx).await?;
     before(ctx, a).await?;
-    let offered = offered(&now).await?;
+    let offered = offered(ctx, &now, true, &Https::default()).await?;
     start_from(ctx, a, &offered).await
 }
 /// What does not need Control4's list.
@@ -446,9 +458,76 @@ mod tests {
         assert_eq!(both(Ok(all.clone()), bad(), "3.4.2.709892-res").unwrap(), ["3.4.3.741643-res", "3.4.3.727848-res"]);
         assert_eq!(both(Ok(all.clone()), Ok(l(&["4.3.0.1-res"])), "3.4.2.709892-res").unwrap()[0], "4.3.0.1-res");
         // Could not reach Control4's list: `no_reach` (a Warn in the log), not a fault that raises the error count.
-        assert_eq!(both(bad(), Ok(all.clone()), "3.4.2.709892-res").unwrap_err().code, "no_reach");
+        let e = both(bad(), Ok(all.clone()), "3.4.2.709892-res").unwrap_err();
+        assert_eq!((e.code.as_str(), e.only_reach()), ("no_reach", true));
+        // It came, and is no list: that is a fault, and is said as one.
+        let e = both(Ok("<html><body>Sign in to this network</body></html>".into()), bad(), "3.4.2.709892-res").unwrap_err();
+        assert_eq!((e.code.as_str(), e.only_reach()), ("no_list", false));
         assert!(both(Ok(all.clone()), bad(), "4.0.0.1-res").is_err(), "on OS 4 it is the one that counts");
         assert!(allowed("3.4.3.741643-res") && !allowed("4.3.0.766029-res") && !allowed("2026.9.16.642-res") && !allowed("x"));
+    }
+
+    /// Nothing listens there: a port of this computer that was open a moment ago and is closed again. The owner's PC
+    /// sent the name of Control4's service to itself, which is the same.
+    struct Dead(std::sync::atomic::AtomicUsize);
+    impl Transport for Dead {
+        fn send<'a>(&'a self, _host: &'a str, _request: http::Request) -> std::pin::Pin<Box<dyn std::future::Future<Output = c4_ctx::c4_core::Result<http::Reply>> + Send + 'a>> {
+            Box::pin(async move {
+                self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+                tokio::net::TcpStream::connect(("127.0.0.1", port)).await?;
+                panic!("a closed port took the connection")
+            })
+        }
+    }
+    /// Control4's list cannot be reached: the quiet kind (`no_reach`), for both lists, and the words say what it was.
+    #[tokio::test]
+    async fn a_list_that_cannot_be_reached_is_no_fault() {
+        let dead = Dead(Default::default());
+        for now in ["3.4.2.709892-res", "4.3.0.766029-res"] {
+            let e = asked(&dead, now).await.unwrap_err();
+            assert_eq!((e.status, e.code.as_str(), e.only_reach()), (503, "no_reach", true), "{e:?}");
+            assert!(e.message.starts_with("Control4's list of versions could not be read:") && e.message.contains("refused"), "{e:?}");
+        }
+        assert_eq!(dead.0.load(std::sync::atomic::Ordering::SeqCst), 4, "both lists, for each");
+    }
+    /// Control4's service as it answered on 2026-12-25, and how often it was asked.
+    struct Lists(std::sync::atomic::AtomicUsize);
+    impl Transport for Lists {
+        fn send<'a>(&'a self, _host: &'a str, _request: http::Request) -> std::pin::Pin<Box<dyn std::future::Future<Output = c4_ctx::c4_core::Result<http::Reply>> + Send + 'a>> {
+            Box::pin(async move {
+                self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let body = "<soap:Envelope xmlns:soap=\"s\"><soap:Body><GetVersionsResponse xmlns=\"u\"><GetVersionsResult><string>3.4.3.741643-res</string><string>3.4.2.709892-res</string></GetVersionsResult></GetVersionsResponse></soap:Body></soap:Envelope>";
+                Ok(http::Reply { status: 200, reason: String::new(), headers: vec![], body: body.as_bytes().to_vec() })
+            })
+        }
+    }
+    /// A good answer is kept for an hour: the page that is read again after every change in the house does not ask
+    /// Control4 each time. A button asks now, another version is another question, and a failure is never kept.
+    #[tokio::test]
+    async fn a_good_answer_is_not_asked_for_again_within_the_hour() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let dir = std::env::temp_dir().join(format!("c4-tools-versions-{}", std::process::id()));
+        let ctx = Ctx::new(c4_ctx::CtxConfig { target: None, auto_connect: false, reconnect: false, data_dir: dir, ..Default::default() });
+        let (lists, dead, now) = (Lists(Default::default()), Dead(Default::default()), "3.4.2.709892-res");
+        for _ in 0..5 { assert_eq!(offered(&ctx, now, false, &lists).await.unwrap(), ["3.4.3.741643-res"]) }
+        assert_eq!(lists.0.load(SeqCst), 2, "the two lists, once");
+        // A change in the house, by anybody, leaves it alone. So does a service that is gone meanwhile.
+        ctx.wrote("system");
+        ctx.wrote("");
+        assert_eq!(offered(&ctx, now, false, &dead).await.unwrap(), ["3.4.3.741643-res"]);
+        assert_eq!((lists.0.load(SeqCst), dead.0.load(SeqCst)), (2, 0));
+        // "Look for Updates", and the check before an update is started.
+        offered(&ctx, now, true, &lists).await.unwrap();
+        assert_eq!(lists.0.load(SeqCst), 4);
+        // The controller was updated: another question.
+        assert!(offered(&ctx, "3.4.3.741643-res", false, &lists).await.unwrap().is_empty());
+        assert_eq!(lists.0.load(SeqCst), 6);
+        // Refresh in the window forgets what was kept. A failure is not kept: whoever asks then, asks Control4.
+        ctx.invalidate("");
+        for _ in 0..2 { assert!(offered(&ctx, now, false, &dead).await.unwrap_err().only_reach()) }
+        assert_eq!(dead.0.load(SeqCst), 4);
+        assert!(LIST_GOOD >= Duration::from_secs(600));
     }
 
     #[test]

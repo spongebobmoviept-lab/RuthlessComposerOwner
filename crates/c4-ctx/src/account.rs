@@ -58,6 +58,8 @@ impl From<CloudError> for AreaError {
             CloudError::SignInRefused => (401, "sign_in_refused"),
             CloudError::RemoteAccessOff => (403, "remote_access_off"),
             CloudError::Config(_) => (409, "account_not_set_up"),
+            // The account service could not be reached: no fault, see `AreaError::only_reach`.
+            CloudError::Core(e) if away(e) => (503, "no_reach"),
             _ => (502, "account_service"),
         };
         let mut m = e.to_string();
@@ -68,12 +70,20 @@ impl From<CloudError> for AreaError {
     }
 }
 
+/// The service was not reached at all: the network, the secure connection, or no answer in time. An answer that is
+/// wrong is not this.
+fn away(e: &c4_core::Error) -> bool {
+    use c4_core::Error as E;
+    matches!(e, E::Io(_) | E::Tls(_) | E::Timeout { .. } | E::Closed(_))
+}
+
 /// Turn an enrollment refusal into an error the connect screen can show.
 fn refusal(r: c4_core::cloud::enroll::Refusal) -> AreaError {
     use c4_core::cloud::enroll::Refusal;
     match r {
         Refusal::NoLicenseFree => AreaError::new(409, "no_license_free", "Every Composer Pro license on your dealer account is in use, and this computer has none. Free one in your dealer account, then connect again."),
         Refusal::Said(s) => AreaError::new(502, "licensing_refused", format!("Control4 would not give a certificate: {s}")),
+        Refusal::Other(e) if away(&e) => AreaError::no_reach(format!("The certificate could not be fetched from Control4: {e}.")),
         Refusal::Other(e) => AreaError::new(502, "licensing_service", format!("The certificate could not be fetched from Control4: {e}.")),
     }
 }
@@ -481,6 +491,35 @@ mod tests {
         assert!(c4_core::cloud::enroll::usable(&cert, &key), "the kept pair is a good one");
         assert_eq!(c4_core::cloud::enroll::stored_pair(&dir), Some((cert, key.clone())), "and is found without choosing files");
         assert!(!std::fs::read_to_string(&key).unwrap().contains("kept password"), "the password is never written into the key file");
+    }
+
+    /// Nothing listens there: a port of this computer that was open a moment ago and is closed again.
+    struct Dead;
+    impl Transport for Dead {
+        fn send<'a>(&'a self, _host: &'a str, _request: Request) -> Pin<Box<dyn Future<Output = c4_core::Result<Reply>> + Send + 'a>> {
+            Box::pin(async move {
+                let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+                tokio::net::TcpStream::connect(("127.0.0.1", port)).await?;
+                panic!("a closed port took the connection")
+            })
+        }
+    }
+
+    /// Control4's account and licensing services cannot be reached: the quiet kind, not a fault. A wrong answer is one.
+    #[tokio::test]
+    async fn a_service_that_cannot_be_reached_is_no_fault() {
+        let dir = folder("dead");
+        TokenStore::file_only(&dir).save_password(USER, "kept password").unwrap();
+        let a = Account::with(TokenStore::file_only(&dir), Some(Arc::new(Dead)), None);
+        let e = a.dealer_cert(&dir).await.unwrap_err();
+        assert_eq!((e.status, e.code.as_str(), e.only_reach()), (503, "no_reach", true), "{e:?}");
+        assert!(c4_core::cloud::enroll::stored_pair(&dir).is_none(), "and nothing is written");
+        let e = a.login(USER, "a password", false).await.unwrap_err();
+        assert_eq!((e.status, e.code.as_str(), e.only_reach()), (503, "no_reach", true), "{e:?}");
+        let odd = AreaError::from(CloudError::BadReply("no token".into()));
+        assert_eq!((odd.code.as_str(), odd.only_reach()), ("account_service", false));
+        let odd = refusal(c4_core::cloud::enroll::Refusal::Other(c4_core::Error::Invalid("no result".into())));
+        assert_eq!((odd.code.as_str(), odd.only_reach()), ("licensing_service", false));
     }
 
     #[tokio::test]

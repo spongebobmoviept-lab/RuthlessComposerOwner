@@ -107,7 +107,7 @@ pub const OPS: &[OpInfo] = &[
     OpInfo::write("controller_reboot", "Reboot the whole controller. Nothing in the house works for some minutes. With id: another controller of the project (controllers_other). others: every one but the connected one").args("{ confirm: boolean, id?: number, others?: boolean }"),
     OpInfo::read("update_state", "Update Manager: the version the controller runs and what its update service says (state, every device with its version and status, messages). Listens for the answers for some seconds. A virtual controller has no update service.")
         .args("{ seconds?: number }"),
-    OpInfo::read("update_versions", "The OS versions newer than the one of this controller, as Control4 offers them, and for each whether it can be started here (here, why_not: OS 4 and later need Control4's permission); project: the name to type; backup: there is a complete one from the last hour. Asks Control4 for the list"),
+    OpInfo::read("update_versions", "The OS versions newer than the one of this controller, as Control4 offers them, and for each whether it can be started here (here, why_not: OS 4 and later need Control4's permission); project: the name to type; backup: there is a complete one from the last hour. Asks Control4 for the list, at most once an hour; fresh: ask now").args("{ fresh?: boolean }"),
     OpInfo::write("update_start", "Start an OS update of the controller and all of its devices. version from update_versions; typed: the name of the project. Needs a complete backup from the last hour. The house does not work meanwhile, and there is no way back. Never tried on a real controller from this program")
         .args("{ version: string, typed: string, confirm: boolean }").destroys("The OS version that runs now").person(),
     OpInfo::write("update_cancel", "Call off an OS update: what has begun is finished, what waits is not done. Never tried on a real controller from this program").args("{ confirm: boolean }").person(),
@@ -244,7 +244,7 @@ async fn run(op: &str, args: Value, ctx: &Ctx) -> AreaResult {
         "controller_snapshot" => boxed(|| setup::snapshot(ctx, &args)).await,
         "controller_reboot" => boxed(|| sysline::reboot(ctx, &args)).await,
         "update_state" => boxed(|| update::state(ctx, &args)).await,
-        "update_versions" => boxed(|| update::versions(ctx)).await,
+        "update_versions" => boxed(|| update::versions(ctx, &args)).await,
         "update_start" => boxed(|| update::start(ctx, &args)).await,
         "update_cancel" => boxed(|| update::cancel(ctx, &args)).await,
         "account_state" => boxed(|| account::state(ctx)).await,

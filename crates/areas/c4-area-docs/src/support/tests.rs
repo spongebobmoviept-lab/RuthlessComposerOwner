@@ -356,6 +356,8 @@ async fn a_session_that_ran_out_and_a_site_that_was_renewed() {
     site.mood.lock().unwrap().offline = true;
     assert_eq!(page.search("another").await.unwrap_err(), Trouble::Offline);
     assert!(page.signed_in());
+    // The quiet kind, a warning in the log. An answer nobody knows is a fault.
+    assert!(c4_ctx::AreaError::from(Trouble::Offline).only_reach() && !c4_ctx::AreaError::from(Trouble::Unknown("a new page")).only_reach());
 }
 
 #[test]

@@ -316,7 +316,9 @@ impl Program {
         let (level, text) = match &done {
             Ok(_) => (Level::Info, format!("{practice}{shown}")),
             Err(e) => {
-                let quiet = matches!(e.code.as_str(), "not_connected" | "person_only" | "read_only");
+                // No fault: nothing is connected, it is for a person, it is look only, or something outside could not
+                // be reached right now. The window's own log goes by the same rule for reach.
+                let quiet = matches!(e.code.as_str(), "not_connected" | "person_only" | "read_only") || e.only_reach();
                 (
                     if quiet { Level::Warn } else { Level::Error },
                     format!("{} [{}] {practice}{shown}", e.message, e.code),
@@ -936,6 +938,22 @@ fn resolve(v: &Value, results: &[(String, Value)]) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An online service that cannot be reached is a warning in the log, for a person and for an AI. An answer that came
+    /// but is wrong stays an error.
+    #[tokio::test]
+    async fn what_cannot_be_reached_is_a_warning_in_the_log() {
+        const OPS: &[OpInfo] = &[OpInfo::read("ask", "Fails the way its argument says.").args("{ code: string }")];
+        let set = OpSet { key: "far", ops: OPS, dispatch: |_, a, _| Box::pin(async move { Err(AreaError::new(502, a["code"].as_str().unwrap_or(""), format!("said {}", a["code"]))) }) };
+        let dir = std::env::temp_dir().join(format!("c4-ctx-reach-{}", std::process::id()));
+        let p = Program::new(Ctx::new(crate::CtxConfig { target: None, auto_connect: false, reconnect: false, data_dir: dir, ..Default::default() }), vec![set]);
+        for (code, who, level) in [("no_reach", Run::ai(0), Level::Warn), ("offline", Run::person(0), Level::Warn), ("no_answer", Run::ai(0), Level::Warn), ("strange_answer", Run::ai(0), Level::Error), ("internal", Run::person(0), Level::Error)] {
+            let e = p.run("far", "ask", json!({ "code": code }), who).await.unwrap_err();
+            let said = format!("said \"{code}\" [{code}]");
+            let kept = log().find(&crate::log::Filter::default(), 400).into_iter().rev().find(|e| e.text.starts_with(&said)).unwrap_or_else(|| panic!("{code} is not in the log"));
+            assert_eq!((kept.level, e.only_reach()), (level, level == Level::Warn), "{code}");
+        }
+    }
 
     #[test]
     fn an_undo_step_is_called_by_what_it_changed() {

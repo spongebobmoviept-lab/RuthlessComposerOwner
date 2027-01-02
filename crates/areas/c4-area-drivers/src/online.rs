@@ -268,6 +268,17 @@ pub async fn by_type(ctx: &Ctx, device_type: &str, model: &str, manufacturer: &s
 mod tests {
     use super::*;
 
+    /// Nothing listens where the driver database should be (a port of this computer that is closed again): the quiet
+    /// kind, a warning in the log. A file that does not match its checksum is a fault.
+    #[tokio::test]
+    async fn a_database_that_cannot_be_reached_is_no_fault() {
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let e = offline(tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap_err());
+        assert_eq!((e.status, e.code.as_str(), e.only_reach()), (502, "offline", true), "{e:?}");
+        assert!(e.message.starts_with("The online driver database did not answer."), "{e:?}");
+        assert!(!AreaError::new(502, "damaged_download", "It did not arrive whole.").only_reach() && !AreaError::new(502, SLOW, "slowly").only_reach());
+    }
+
     #[test]
     fn only_known_places_over_https() {
         assert_eq!(split_url("https://resource.snapone.com/a/b.c4z?x=1").unwrap(), ("resource.snapone.com".into(), "/a/b.c4z?x=1".into()));

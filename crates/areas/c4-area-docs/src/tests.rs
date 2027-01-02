@@ -144,7 +144,8 @@ async fn a_guide_is_fetched_once_kept_and_read() {
     let v = ask(&ctx, &net, "open", json!({ "id": "guide/example-5/dealer-installation-guide", "again": true })).await.unwrap();
     assert!(v["path"] == path && v["problem"].as_str().is_some_and(|p| p.contains("no way to the makers' site")), "{v}");
     let e = ask(&ctx, &net, "open", json!({ "id": "guide/example-5/data-sheet" })).await.unwrap_err();
-    assert_eq!(e.code, "offline");
+    // The quiet kind: no way to the site is no fault, and a warning in the log.
+    assert_eq!((e.code.as_str(), e.only_reach()), ("offline", true));
     assert!(e.message.contains("saved on this computer still opens"), "{}", e.message);
     *net.offline.lock().unwrap() = false;
     // Honest about what is not there, what needs a sign-in, and what is somewhere else.
