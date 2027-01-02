@@ -43,6 +43,12 @@ The rule for every test of something that writes a file or changes a system: com
 by other code than the code under test. What a tool says about its own work is not a proof. And put the bug back once: a test
 that does not fail then tests nothing.
 
+An online service being unreachable is not a fault in the project: when Control4's update service, OvrC, a camera or the
+internet cannot be reached, the program must stay calm and keep working, and must **not** raise the error count on the
+screen. Every reader of such a service has a test that runs it against a dead address and checks the result is a quiet
+"couldn't reach it right now", logged as a warning, not an error. Mike, 2027-01-01: silent error spam from a blocked
+update check is not acceptable.
+
 Open every download before it is published and look which version is inside: a file name proves nothing.
 
 ## Packages
