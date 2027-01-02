@@ -2,6 +2,15 @@
 
 Ruthless Composer, newest first.
 
+## 0.2.46
+
+- **The Update Manager names devices that are behind the controller, and can bring them up to it.** A touch screen
+  can still run an older version than its controller. The page used to say "This controller runs the newest version
+  Control4 offers" and offered nothing. Now it says which device is behind and on which version, and a button
+  "Update Devices to (the controller's version)..." starts the update with the controller's own version, behind the
+  same confirmation and the same backup as Start Update. With no device behind, nothing is sent.
+  **This start was never tried on a real controller from this program.** The naming of the devices was.
+
 ## 0.2.45
 
 - **What cannot be reached right now is a warning, and is not asked again and again.** 0.2.44 did this for the check
